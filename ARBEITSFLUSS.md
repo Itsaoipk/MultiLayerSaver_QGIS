@@ -67,5 +67,6 @@
    **Benötigt**: (a) Ordnerliste aus echtem Projekt, (b) Details Namensschema,
    (c) Entscheidung Speicherort (`shell:sendto` vs. Doppelklick).
 2. **MultiLayerSaver-Ideen** (in KONTEXT.md dokumentiert, nicht entschieden):
-   Zielordner in QGIS-Einstellungen merken, Alle/keine-Buttons im Dialog,
-   Temp-Layer optional nur ausblenden statt ersetzen, Plugin-Icon für Toolbar.
+   Alle/keine-Buttons im Dialog, Temp-Layer optional nur ausblenden statt
+   ersetzen. (Erledigt: Zielordner-Default = Orthobild-Verzeichnis auf V:\,
+   PR #4; Plugin-Icon, v0.2.0 / PR #1.)
