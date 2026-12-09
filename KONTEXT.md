@@ -62,6 +62,22 @@ zusammen weitergebbar).
 - Temp-Layer optional ausblenden
 - Plugin-Icon
 
+## ERLEDIGT: Zielordner-Default = Orthobild-Verzeichnis (Dez 2026, PR #3)
+
+**Umgesetzt in `auswahl_dialog.py`:** Der Zielordner wird nicht mehr hart auf
+`C:\Users\...` (`os.path.expanduser("~")`) vorbelegt, sondern:
+1. **Verzeichnis des geladenen Orthobilds** – erstes dateibasiertes
+   Rasterlayer (GeoTIFF) im Projekt (`_ortho_verzeichnis()`, Quelle ueber
+   `layer.source()`, `|`-Optionen abgeschnitten, Existenz per `os.path.isfile`)
+   → beim Owner das V:\-Laufwerk
+2. Fallback: **zuletzt verwendeter Ordner** aus QgsSettings
+   (`MultiLayerSaver/zielOrdner`), dann Home
+3. GeoPackage-Datei analog: gemerkter Pfad (`MultiLayerSaver/gpkgDatei`),
+   sonst `layers.gpkg` im Orthobild-Verzeichnis, sonst Home
+
+Nach OK wird das gewaehlte Ziel in QgsSettings gemerkt
+(`_einstellungen_speichern`). **Status: wartet auf Owner-Test in QGIS.**
+
 ## Zweck des Plugins
 
 Speichert **mehrere temporäre (Memory-)Layer gleichzeitig und inklusive
@@ -171,13 +187,8 @@ Layer (alle vorausgewählt) prüfen, Zielordner wählen, Format belassen
 
 ## Offene Ideen (Owner hat noch nicht entschieden)
 
-- Zielordner in QGIS-Einstellungen merken – **konkretisiert (Owner, Dez 2026):**
-  Standard-Ziel darf NICHT das Home-Verzeichnis sein (aktuell hartkodiert
-  `os.path.expanduser("~")` = `C:\Users\...` in `auswahl_dialog.py`),
-  sondern das **Verzeichnis, in dem das Orthobild (GeoTIFF) liegt**
-  (beim Owner ein V:\-Laufwerk). Denkbare Umsetzung: letzter Zielordner
-  in QgsSettings merken und/oder Orthobild-Verzeichnis als Vorschlag
-  vorbelegen. Noch nicht entschieden/umgesetzt.
+- ~~Zielordner in QGIS-Einstellungen merken~~ → **ERLEDIGT Dez 2026 (PR #3),
+  Default = Verzeichnis des Orthobilds, siehe "ERLEDIGT: Zielordner-Default"**
 - „Alle auswählen/keine"-Buttons im Dialog
 - Temp-Layer optional nur ausblenden statt ersetzen
 - Plugin-Icon für die Toolbar
