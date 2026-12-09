@@ -69,4 +69,4 @@
 2. **MultiLayerSaver-Ideen** (in KONTEXT.md dokumentiert, nicht entschieden):
    Alle/keine-Buttons im Dialog, Temp-Layer optional nur ausblenden statt
    ersetzen. (Erledigt: Zielordner-Default = Orthobild-Verzeichnis auf V:\,
-   PR #3; Plugin-Icon, v0.2.0 / PR #1.)
+   PR #4; Plugin-Icon, v0.2.0 / PR #1.)

@@ -62,7 +62,7 @@ zusammen weitergebbar).
 - Temp-Layer optional ausblenden
 - Plugin-Icon
 
-## ERLEDIGT: Zielordner-Default = Orthobild-Verzeichnis (Dez 2026, PR #3)
+## ERLEDIGT: Zielordner-Default = Orthobild-Verzeichnis (Dez 2026, PR #4)
 
 **Umgesetzt in `auswahl_dialog.py`:** Der Zielordner wird nicht mehr hart auf
 `C:\Users\...` (`os.path.expanduser("~")`) vorbelegt, sondern:
@@ -187,7 +187,7 @@ Layer (alle vorausgewählt) prüfen, Zielordner wählen, Format belassen
 
 ## Offene Ideen (Owner hat noch nicht entschieden)
 
-- ~~Zielordner in QGIS-Einstellungen merken~~ → **ERLEDIGT Dez 2026 (PR #3),
+- ~~Zielordner in QGIS-Einstellungen merken~~ → **ERLEDIGT Dez 2026 (PR #4),
   Default = Verzeichnis des Orthobilds, siehe "ERLEDIGT: Zielordner-Default"**
 - „Alle auswählen/keine"-Buttons im Dialog
 - Temp-Layer optional nur ausblenden statt ersetzen
