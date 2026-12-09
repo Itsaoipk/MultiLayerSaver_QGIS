@@ -171,7 +171,13 @@ Layer (alle vorausgewählt) prüfen, Zielordner wählen, Format belassen
 
 ## Offene Ideen (Owner hat noch nicht entschieden)
 
-- Zielordner in QGIS-Einstellungen merken
+- Zielordner in QGIS-Einstellungen merken – **konkretisiert (Owner, Dez 2026):**
+  Standard-Ziel darf NICHT das Home-Verzeichnis sein (aktuell hartkodiert
+  `os.path.expanduser("~")` = `C:\Users\...` in `auswahl_dialog.py`),
+  sondern das **Verzeichnis, in dem das Orthobild (GeoTIFF) liegt**
+  (beim Owner ein V:\-Laufwerk). Denkbare Umsetzung: letzter Zielordner
+  in QgsSettings merken und/oder Orthobild-Verzeichnis als Vorschlag
+  vorbelegen. Noch nicht entschieden/umgesetzt.
 - „Alle auswählen/keine"-Buttons im Dialog
 - Temp-Layer optional nur ausblenden statt ersetzen
 - Plugin-Icon für die Toolbar
