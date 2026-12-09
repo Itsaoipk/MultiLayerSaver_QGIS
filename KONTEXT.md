@@ -277,3 +277,6 @@ Struktur (z.B.: wird die neue Funktion ueberall mit 4 Argumenten
 aufgerufen?). py_compile = Rechtschreibpruefung (Klammern...),
 AST = Logik-Trockentest. QGIS laeuft in der Sandbox nicht, deshalb
 ist der Owner-Test in QGIS der wahre Pruefstand.
+
+## SESSION-REGEL (Dez 2026)
+- **Bei 404/Flag (z. B. GitHub-Repo/API ploetzlich 404 trotz PAT):** SESSION-HANDOVER in der KONTEXT.md DES JEWEILS ARBEITENDEN REPOS aktualisieren (Stand, offene Punkte, naechste Schritte) und eine NEUE Sitzung starten - nicht in der kaputten Sitzung weiterdebuggen. (Regel eingefuehrt in profil-tafellayout-qgis- via PR #29; hier in allen Repos gespiegelt, damit die neue Sitzung sie findet, egal in welchem Repo gearbeitet wird.)
