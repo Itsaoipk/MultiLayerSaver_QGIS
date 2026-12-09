@@ -6,6 +6,7 @@ laesst Zielordner und Format waehlen und gibt die Auswahl zurueck.
 
 import os
 
+from qgis.core import QgsMapLayerType, QgsProject, QgsSettings
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -26,6 +27,56 @@ class LayerAuswahlDialog:
 
     FORMAT_SHAPEFILE = "shapefile"
     FORMAT_GEOPACKAGE = "geopackage"
+
+    SETTINGS_ORDNER = "MultiLayerSaver/zielOrdner"
+    SETTINGS_GPKG = "MultiLayerSaver/gpkgDatei"
+
+    @staticmethod
+    def _ortho_verzeichnis():
+        """Verzeichnis des ersten dateibasierten Rasterlayers (Orthobild)."""
+
+        for layer in QgsProject.instance().mapLayers().values():
+            if layer.type() != QgsMapLayerType.RasterLayer:
+                continue
+            quelle = layer.source().split("|")[0]
+            if os.path.isfile(quelle):
+                return os.path.dirname(quelle)
+        return None
+
+    @staticmethod
+    def _ordner_vorschlag():
+        """Orthobild-Verzeichnis, sonst gemerkter Ordner, sonst Home."""
+
+        ortho = LayerAuswahlDialog._ortho_verzeichnis()
+        if ortho:
+            return ortho
+        return QgsSettings().value(
+            LayerAuswahlDialog.SETTINGS_ORDNER, os.path.expanduser("~")
+        )
+
+    @staticmethod
+    def _gpkg_vorschlag():
+        """Gemerkte GeoPackage-Datei, sonst layers.gpkg im Ortho-Verz."""
+
+        gemerkt = QgsSettings().value(
+            LayerAuswahlDialog.SETTINGS_GPKG, ""
+        )
+        if gemerkt:
+            return gemerkt
+        ortho = LayerAuswahlDialog._ortho_verzeichnis()
+        if ortho:
+            return os.path.join(ortho, "layers.gpkg")
+        return os.path.join(os.path.expanduser("~"), "layers.gpkg")
+
+    @staticmethod
+    def _einstellungen_speichern(ziel, format_):
+        einstellungen = QgsSettings()
+        if format_ == LayerAuswahlDialog.FORMAT_SHAPEFILE:
+            einstellungen.setValue(
+                LayerAuswahlDialog.SETTINGS_ORDNER, ziel
+            )
+        else:
+            einstellungen.setValue(LayerAuswahlDialog.SETTINGS_GPKG, ziel)
 
     @staticmethod
     def abfragen(ogr_paare):
@@ -74,7 +125,7 @@ class LayerAuswahlDialog:
         ziel_layout = QGridLayout(ziel_box)
 
         ziel_layout.addWidget(QLabel("Ordner (Shapefiles):"), 0, 0)
-        ordner_feld = QLineEdit(os.path.expanduser("~"))
+        ordner_feld = QLineEdit(LayerAuswahlDialog._ordner_vorschlag())
         ziel_layout.addWidget(ordner_feld, 0, 1)
         ordner_button = QPushButton("...")
         ordner_button.clicked.connect(
@@ -83,11 +134,7 @@ class LayerAuswahlDialog:
         ziel_layout.addWidget(ordner_button, 0, 2)
 
         ziel_layout.addWidget(QLabel("GeoPackage-Datei:"), 1, 0)
-        gpkg_feld = QLineEdit(
-            os.path.join(
-                os.path.expanduser("~"), "layers.gpkg"
-            )
-        )
+        gpkg_feld = QLineEdit(LayerAuswahlDialog._gpkg_vorschlag())
         ziel_layout.addWidget(gpkg_feld, 1, 1)
         gpkg_button = QPushButton("...")
         gpkg_button.clicked.connect(
@@ -152,6 +199,8 @@ class LayerAuswahlDialog:
                 raise Exception("Keine GeoPackage-Datei gewählt.")
             if not ziel.lower().endswith(".gpkg"):
                 ziel += ".gpkg"
+
+        LayerAuswahlDialog._einstellungen_speichern(ziel, format_)
 
         return auswahl, ziel, format_
 
