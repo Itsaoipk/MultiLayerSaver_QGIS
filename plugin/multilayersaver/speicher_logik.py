@@ -258,7 +258,8 @@ def _stil_auf_ziel_uebertragen(quelle, ziel_layer):
         return False
 
 
-def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None):
+def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
+                            qml_name=None):
     """Stil (alle Kategorien inkl. Labeling) zur GeoPackage speichern.
 
     1. QML-Datei wird IMMER in den Unterordner 'styles' neben die
@@ -296,7 +297,7 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None):
 
     ordner = os.path.join(os.path.dirname(gpkg_pfad) or ".", "styles")
     qml_pfad = os.path.join(
-        ordner, dateiname_bereinigen(quelle.name()) + ".qml"
+        ordner, dateiname_bereinigen(qml_name or quelle.name()) + ".qml"
     )
     qml_fehler = None
     try:
@@ -314,7 +315,9 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None):
     except Exception as ausnahme:
         db_fehler = str(ausnahme)
     else:
-        if isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
+        if isinstance(db_ret, str):
+            db_fehler = db_ret
+        elif isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
             db_fehler = str(db_ret[1] or "")
         else:
             db_fehler = (
@@ -598,7 +601,7 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
         _stil_laden(ziel_layer, qml_pfad, layer)
     else:
         db_meldung = _stil_in_gpkg_speichern(
-            layer, ziel_layer, ziel, hinweise
+            layer, ziel_layer, ziel, hinweise, gpkg_layername
         )
         if db_meldung:
             return db_meldung, gpkg_index
