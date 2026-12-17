@@ -332,6 +332,12 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
     if not angewendet and qml_fehler is None:
         angewendet = _stil_laden(ziel_layer, qml_pfad, quelle)
 
+    if angewendet:
+        try:
+            ziel_layer.saveDefaultStyle()
+        except Exception:
+            pass
+
     if hinweise is not None:
         if db_fehler:
             hinweise.append(
