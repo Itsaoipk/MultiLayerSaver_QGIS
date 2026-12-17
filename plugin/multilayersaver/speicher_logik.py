@@ -19,7 +19,8 @@ from qgis.core import (
     QgsProject,
     QgsVectorFileWriter,
     QgsVectorLayer,
-    QgsLayerTreeLayer
+    QgsLayerTreeLayer,
+    QgsMapLayerStyle
 )
 
 SHP_ERWEITERUNGEN = (".shp", ".shx", ".dbf", ".prj", ".qml", ".cpg")
@@ -214,10 +215,15 @@ def _shapefile_speichern(layer, ordner, hinweise=None):
     return shp_pfad, None
 
 
-def _gpkg_speichern(layer, gpkg_pfad, index):
-    """Layer ins GeoPackage schreiben; Rueckgabe (fehlermeldung)."""
+def _gpkg_speichern(layer, gpkg_pfad, index, gpkg_layername=None):
+    """Layer ins GeoPackage schreiben; Rueckgabe (fehlermeldung).
 
-    optionen = _schreiboptionen("geopackage", gpkg_pfad, index, layer.name())
+    gpkg_layername: bereits eindeutig gemachter Tabellenname (Sanitizing
+    ist idempotent, daher direkt durchreichbar).
+    """
+
+    name = gpkg_layername or layer.name()
+    optionen = _schreiboptionen("geopackage", gpkg_pfad, index, name)
     erfolg, meldung = _vektor_schreiben(layer, gpkg_pfad, optionen)
     if not erfolg:
         return meldung
@@ -233,6 +239,19 @@ def _quell_datei(layer):
     if os.path.isfile(quelle):
         return os.path.normcase(os.path.abspath(quelle))
     return None
+
+
+def _stil_auf_ziel_uebertragen(quelle, ziel_layer):
+    """Aktuellen Stil (inkl. Labeling) direkt im Speicher auf ziel_layer."""
+
+    try:
+        stil = QgsMapLayerStyle()
+        stil.readFromLayer(quelle)
+        stil.writeToLayer(ziel_layer)
+        ziel_layer.setLabelsEnabled(quelle.labelsEnabled())
+        ziel_layer.triggerRepaint()
+    except Exception:
+        pass
 
 
 def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
@@ -274,14 +293,19 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
         db_ret = ziel_layer.saveStyleToDatabase(
             quelle.name(), qml, True, ""
         )
-        if isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
-            db_fehler = str(db_ret[1] or "")
-        elif db_ret in (None, (), []):
-            db_fehler = None
     except Exception as ausnahme:
         db_fehler = str(ausnahme)
+    else:
+        if isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
+            db_fehler = str(db_ret[1] or "")
+        else:
+            db_fehler = (
+                "saveStyleToDatabase lieferte keine verwertbare "
+                "Erfolgsmeldung ({!r})".format(db_ret)
+            )
 
     if not db_fehler:
+        _stil_auf_ziel_uebertragen(quelle, ziel_layer)
         return None
 
     ordner = os.path.join(os.path.dirname(gpkg_pfad) or ".", "styles")
@@ -301,6 +325,7 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
         )
 
     _stil_laden(ziel_layer, qml_pfad, quelle)
+    _stil_auf_ziel_uebertragen(quelle, ziel_layer)
     return None
 
 
@@ -468,16 +493,19 @@ def _ueberschreiben_erlaubt(konflikte):
 
 
 def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
-                     hinweise):
+                     hinweise, gpkg_namen):
     """Einzelnen Layer speichern und im Layerstack ersetzen.
 
     Rueckgabe (fehlermeldung oder None, neuer gpkg_index).
+    gpkg_namen: Set der bereits vergebenen GPKG-Tabellennamen (doppelte
+    Layernamen würden sich sonst in der .gpkg gegenseitig überschreiben).
     """
 
     name = layer.name()
     quell_datei = _quell_datei(layer)
 
     shp_pfad = None
+    gpkg_layername = None
     meldung = None
 
     if format_ == "shapefile":
@@ -500,15 +528,24 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
                 ),
                 gpkg_index,
             )
-        meldung = _gpkg_speichern(layer, ziel, gpkg_index)
+        basis = _gpkg_layername(name)
+        gpkg_layername = basis
+        zaehler = 2
+        while gpkg_layername in gpkg_namen:
+            gpkg_layername = "{}_{}".format(basis, zaehler)
+            zaehler += 1
+        if gpkg_layername != basis:
+            hinweise.append(
+                "{}: GPKG-Tabelle '{}' war bereits vergeben - "
+                "gespeichert als '{}'.".format(name, basis, gpkg_layername)
+            )
+        gpkg_namen.add(gpkg_layername)
+        meldung = _gpkg_speichern(layer, ziel, gpkg_index, gpkg_layername)
         gpkg_index += 1
 
     if meldung:
         return meldung, gpkg_index
 
-    gpkg_layername = (
-        _gpkg_layername(name) if format_ == "geopackage" else None
-    )
     ziel_layer, meldung = _gespeicherten_laden(
         shp_pfad, ziel, gpkg_layername, name
     )
@@ -549,6 +586,7 @@ def speichern(auswahl, ziel, format_):
 
     gpkg_index = 0
     ziel_norm = os.path.normcase(os.path.abspath(ziel))
+    gpkg_namen = set()
 
     konflikte = _konflikte_finden(auswahl, ziel, format_)
     ueberschreiben = _ueberschreiben_erlaubt(konflikte)
@@ -568,7 +606,7 @@ def speichern(auswahl, ziel, format_):
         try:
             meldung, gpkg_index = _layer_speichern(
                 knoten, layer, ziel, format_, gpkg_index, ziel_norm,
-                hinweise
+                hinweise, gpkg_namen
             )
         except Exception as ausnahme:
             fehler.append(
