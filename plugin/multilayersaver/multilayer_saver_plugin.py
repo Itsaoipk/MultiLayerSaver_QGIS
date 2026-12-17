@@ -57,7 +57,7 @@ class MultiLayerSaverPlugin:
                 vektor_tripel
             )
 
-            erfolgte, fehler = speichern(auswahl, ziel, format_)
+            erfolgte, fehler, hinweise = speichern(auswahl, ziel, format_)
 
         except Exception as abbruch:
             text = str(abbruch)
@@ -69,9 +69,9 @@ class MultiLayerSaverPlugin:
                 )
             return
 
-        self._ergebnis_zeigen(erfolgte, fehler, ziel, format_)
+        self._ergebnis_zeigen(erfolgte, fehler, hinweise, ziel, format_)
 
-    def _ergebnis_zeigen(self, erfolgte, fehler, ziel, format_):
+    def _ergebnis_zeigen(self, erfolgte, fehler, hinweise, ziel, format_):
 
         if not erfolgte and not fehler:
             return
@@ -97,6 +97,11 @@ class MultiLayerSaverPlugin:
                 "Fehler bei {} Layer(n):\n - {}\n\n".format(
                     len(fehler), "\n - ".join(fehler)
                 )
+            )
+
+        if hinweise:
+            meldung += (
+                "Hinweise:\n - {}\n\n".format("\n - ".join(hinweise))
             )
 
         meldung += ziel_text
