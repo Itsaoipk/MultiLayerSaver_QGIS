@@ -1,8 +1,10 @@
 """MultiLayerSaver - Kernlogik.
 
-Speichert temporare (Memory-)Layer als Shapefiles (Standard, mit
-QML-Stildatei inklusive Labeling) oder als GeoPackage und ersetzt
-die temporaren Layer an derselben Stelle im Layerstack.
+Speichert Vektorlayer (temporare Memory-Layer UND dateibasierte Layer)
+als Shapefiles (Standard, mit QML-Stildatei inklusive Labeling) oder
+als GeoPackage (Stile werden IN die .gpkg geschrieben, Tabelle
+layer_styles) und ersetzt die Quell-Layer an derselben Stelle im
+Layerstack.
 
 Fehler werden pro Layer sauber diagnostiziert: Datei existiert?
 Layer ladet und ist valide? Die Meldung nennt Pfad und Ursache.
@@ -11,6 +13,7 @@ Layer ladet und ist valide? Die Meldung nennt Pfad und Ursache.
 import os
 import re
 
+from qgis.PyQt.QtXml import QDomDocument
 from qgis.core import (
     QgsProject,
     QgsVectorFileWriter,
@@ -21,8 +24,14 @@ from qgis.core import (
 SHP_ERWEITERUNGEN = (".shp", ".shx", ".dbf", ".prj", ".qml")
 
 
-def temporaere_layer_sammeln():
-    """Alle Memory-Vektorlayer des Projekts samt Layer-Tree-Knoten."""
+def alle_vektorlayer_sammeln():
+    """Alle Vektorlayer des Projekts samt Layer-Tree-Knoten.
+
+    Rueckgabe: Liste von (knoten, layer, ist_temporaer). Temporär =
+    Memory-Layer (providerType "memory"); alle anderen (Shapefile,
+    GeoPackage, PostGIS ...) sind datei-/DB-basiert und ebenfalls
+    speicherbar.
+    """
 
     ergebnis = []
     root = QgsProject.instance().layerTreeRoot()
@@ -31,11 +40,21 @@ def temporaere_layer_sammeln():
         layer = knoten.layer()
         if not isinstance(layer, QgsVectorLayer):
             continue
-        if layer.providerType() != "memory":
-            continue
-        ergebnis.append((knoten, layer))
+        ergebnis.append(
+            (knoten, layer, layer.providerType() == "memory")
+        )
 
     return ergebnis
+
+
+def temporaere_layer_sammeln():
+    """Abwaertskompatibel: nur Memory-Layer als (knoten, layer)."""
+
+    return [
+        (knoten, layer)
+        for knoten, layer, ist_temp in alle_vektorlayer_sammeln()
+        if ist_temp
+    ]
 
 
 def dateiname_bereinigen(name):
@@ -156,32 +175,43 @@ def _gpkg_speichern(layer, gpkg_pfad, index):
     return None
 
 
-def _qml_pfad_fuer(format_, ziel, shp_pfad, name):
-    """QML-Stildatei-Pfad je Format bestimmen.
+def _quell_datei(layer):
+    """Normierter absoluter Pfad der Quelldatei (None bei Memory-Layern)."""
 
-    Shapefile: QML liegt neben der .shp (gleicher Basisname).
-    GeoPackage: QMLs liegen im Unterordner 'styles' neben der .gpkg,
-    Dateiname vom ORIGINALEN Layernamen abgeleitet (der geladene
-    Layer heisst wieder Original-Name, nicht der bereinigte
-    Tabellenname).
+    quelle = layer.source().split("|")[0]
+    if os.path.isfile(quelle):
+        return os.path.normcase(os.path.abspath(quelle))
+    return None
+
+
+def _stil_in_gpkg_speichern(quelle, ziel_layer):
+    """Stil (alle Kategorien inkl. Labeling) IN die GeoPackage schreiben.
+
+    Landet in der Tabelle layer_styles der .gpkg (asDefault=True),
+    damit QGIS den Stil automatisch lädt, sobald der Layer aus dieser
+    Datei geladen wird - portabel mit der einen Datei. Rueckgabe:
+    None bei Erfolg, sonst Fehlermeldung.
     """
 
-    if format_ == "geopackage":
-        ordner = os.path.join(
-            os.path.dirname(ziel) or ".", "styles"
-        )
-        try:
-            os.makedirs(ordner, exist_ok=True)
-        except OSError as ausnahme:
-            return None, (
-                "Stilordner konnte nicht angelegt werden: {}".format(
-                    ausnahme
-                )
-            )
-        basis = os.path.join(ordner, dateiname_bereinigen(name))
-        return basis + ".qml", None
+    doc = QDomDocument()
+    fehler = quelle.exportNamedStyle(doc)
+    if fehler:
+        return "Stil konnte nicht exportiert werden: {}".format(fehler)
 
-    return os.path.splitext(shp_pfad)[0] + ".qml", None
+    qml = doc.toString()
+    if not qml:
+        return "Stil-Export lieferte ein leeres QML."
+
+    _, db_fehler = ziel_layer.saveStyleToDatabase(
+        quelle.name(), qml, True, ""
+    )
+    if db_fehler:
+        return (
+            "Stil konnte nicht in die GeoPackage geschrieben werden: "
+            "{}".format(db_fehler)
+        )
+
+    return None
 
 
 def _stil_speichern(layer, qml_pfad):
@@ -302,6 +332,8 @@ def _im_layerstack_ersetzen(knoten, ziel):
 def speichern(auswahl, ziel, format_):
     """Haupteinstieg: Auswahl speichern und Layerstack aktualisieren.
 
+    auswahl: Liste von (knoten, layer, ist_temporaer) - alle Vektorlayer
+    des Projekts, nicht nur Memory-Layer.
     Rueckgabe (erfolgte: list[str], fehler: list[str]).
     """
 
@@ -309,34 +341,42 @@ def speichern(auswahl, ziel, format_):
     fehler = []
 
     gpkg_index = 0
+    ziel_norm = os.path.normcase(os.path.abspath(ziel))
 
-    for knoten, layer in auswahl:
+    for knoten, layer, _ist_temp in auswahl:
 
         name = layer.name()
+
+        quell_datei = _quell_datei(layer)
 
         shp_pfad = None
         meldung = None
 
         if format_ == "shapefile":
+            basis, shp_pfad = _shapefile_pfade(ziel, name)
+            if quell_datei == os.path.normcase(os.path.abspath(shp_pfad)):
+                fehler.append(
+                    "{}: Quell- und Zieldatei sind identisch ({}) - "
+                    "Layer wird nicht auf sich selbst gespeichert.".format(
+                        name, shp_pfad
+                    )
+                )
+                continue
             shp_pfad, meldung = _shapefile_speichern(layer, ziel)
         else:
+            if quell_datei == ziel_norm:
+                fehler.append(
+                    "{}: Layer stammt bereits aus dieser GeoPackage "
+                    "({}) - Speichern auf sich selbst nicht sinnvoll.".format(
+                        name, ziel
+                    )
+                )
+                continue
             meldung = _gpkg_speichern(layer, ziel, gpkg_index)
             gpkg_index += 1
 
         if meldung:
             fehler.append("{}: {}".format(name, meldung))
-            continue
-
-        qml_pfad, meldung = _qml_pfad_fuer(
-            format_, ziel, shp_pfad, name
-        )
-        if meldung:
-            fehler.append("{}: {}".format(name, meldung))
-            continue
-
-        qml_meldung = _stil_speichern(layer, qml_pfad)
-        if qml_meldung:
-            fehler.append("{}: {}".format(name, qml_meldung))
             continue
 
         gpkg_layername = (
@@ -351,7 +391,23 @@ def speichern(auswahl, ziel, format_):
             fehler.append("{}: {}".format(name, meldung))
             continue
 
-        _stil_laden(ziel_layer, qml_pfad, layer)
+        if format_ == "shapefile":
+            qml_pfad = os.path.splitext(shp_pfad)[0] + ".qml"
+            qml_meldung = _stil_speichern(layer, qml_pfad)
+            if qml_meldung:
+                fehler.append("{}: {}".format(name, qml_meldung))
+                continue
+            _stil_laden(ziel_layer, qml_pfad, layer)
+        else:
+            db_meldung = _stil_in_gpkg_speichern(layer, ziel_layer)
+            if db_meldung:
+                fehler.append("{}: {}".format(name, db_meldung))
+                continue
+            try:
+                ziel_layer.setLabelsEnabled(layer.labelsEnabled())
+                ziel_layer.triggerRepaint()
+            except Exception:
+                pass
 
         erfolgte.append(name)
         _im_layerstack_ersetzen(knoten, ziel_layer)

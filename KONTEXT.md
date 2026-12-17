@@ -1,6 +1,27 @@
 # MultiLayerSaver_QGIS – Projektkontext
 
-**Stand: 28.09.2026 – v0.1.0 funktioniert im Test (Owner-bestätigt)**
+**Stand: v0.3.0 – alle Vektorlayer speicherbar, GeoPackage-Stile eingebettet**
+
+## v0.3.0 (neu)
+
+- **Alle Vektorlayer, nicht nur Memory-Layer:** `alle_vektorlayer_sammeln()`
+  liefert (knoten, layer, ist_temporaer) für ALLE Vektorlayer;
+  `temporaere_layer_sammeln()` bleibt als abwärtskompatible Hülle.
+  Dialog zeigt alle Layer mit Kennzeichnung (temporär / Quelldatei) +
+  "Alle/Keine auswählen"-Buttons. Menü heißt jetzt "Layer speichern".
+- **GeoPackage speichert Stile IN der Datei:** `_stil_in_gpkg_speichern()`
+  exportiert den Stil via `exportNamedStyle(QDomDocument)` und schreibt
+  ihn mit `saveStyleToDatabase(name, qml, True, "")` als Default-Stil in
+  die layer_styles-Tabelle der .gpkg. Externe `styles/`-QMLs entfallen
+  im GPKG-Modus (eine Datei ist portabel). Shapefile-Modus bleibt .qml
+  neben der .shp. **Hinweis:** Der alte Vermerk "saveStyleToDatabase =
+  projektgebunden, nicht portabel" bezog sich auf die persönliche
+  Stildatenbank (qgis.db) – in der .gpkg landet der Stil IN der Datei.
+- **Selbstüberschreibungs-Schutz:** `_quell_datei()` vergleicht die
+  Quelldatei mit Ziel (.shp bzw. .gpkg); identisch → Fehlermeldung statt
+  Speichern auf sich selbst.
+
+**Stand davor: 28.09.2026 – v0.1.0 funktioniert im Test (Owner-bestätigt)**
 
 > ~~**OFFENER PUNKT: Bug GeoPackage-Modus**~~ → **ERLEDIGT 29.09.2026**
 > (Commit `04d7f52`, siehe "ERLEDIGT: GeoPackage-Stil-Fix")

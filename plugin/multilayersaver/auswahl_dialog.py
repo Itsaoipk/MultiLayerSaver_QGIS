@@ -1,7 +1,8 @@
 """MultiLayerSaver - Dialog zur Auswahl der zu speichernden Layer.
 
-Zeigt alle temporaren (Memory-)Layer des Projekts mit Checkboxen,
-laesst Zielordner und Format waehlen und gibt die Auswahl zurueck.
+Zeigt alle Vektorlayer des Projekts (temporäre Memory-Layer UND
+dateibasierte Layer) mit Checkboxen, laesst Zielordner und Format
+waehlen und gibt die Auswahl zurueck.
 """
 
 import os
@@ -14,6 +15,7 @@ from qgis.PyQt.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -79,11 +81,23 @@ class LayerAuswahlDialog:
             einstellungen.setValue(LayerAuswahlDialog.SETTINGS_GPKG, ziel)
 
     @staticmethod
-    def abfragen(ogr_paare):
+    def _layer_info(layer, ist_temporaer):
+        """Kurzinfo je Layer: Featurezahl + temporär oder Quelldatei."""
+
+        zahl = "{} Features".format(layer.featureCount())
+        if ist_temporaer:
+            return zahl + " · temporär"
+        quelle = layer.source().split("|")[0]
+        if os.path.isfile(quelle):
+            return zahl + " · " + os.path.basename(quelle)
+        return zahl + " · " + layer.providerType()
+
+    @staticmethod
+    def abfragen(vektor_tripel):
         """Liefert (auswahl, ziel, format) oder wirft Exception bei Abbruch.
 
-        ogr_paare: Liste von (layer_tree_node, vektorlayer) fuer alle
-        temporaren Layer im Projekt.
+        vektor_tripel: Liste von (layer_tree_node, vektorlayer,
+        ist_temporaer) fuer ALLE Vektorlayer im Projekt.
         """
 
         dialog = QDialog(None)
@@ -91,11 +105,9 @@ class LayerAuswahlDialog:
 
         layout = QVBoxLayout(dialog)
 
-        if not ogr_paare:
+        if not vektor_tripel:
             layout.addWidget(QLabel(
-                "Keine temporären Layer im Projekt gefunden.\n"
-                "Temporäre Layer entstehen z. B. durch den "
-                "ProfilKoordinatensystem- oder den Ortho-Import."
+                "Keine Vektorlayer im Projekt gefunden."
             ))
             button = QDialogButtonBox(
                 QDialogButtonBox.Close,
@@ -105,19 +117,35 @@ class LayerAuswahlDialog:
             button.rejected.connect(dialog.reject)
             layout.addWidget(button)
             dialog.exec_()
-            raise Exception("Keine temporären Layer vorhanden.")
+            raise Exception("Keine Vektorlayer vorhanden.")
 
-        layer_box = QGroupBox("Temporäre Layer (alle gefundenen):")
+        layer_box = QGroupBox(
+            "Vektorlayer im Projekt (temporär und dateibasiert):"
+        )
         layer_layout = QGridLayout(layer_box)
 
         checkboxen = []
-        for zeile, (knoten, layer) in enumerate(ogr_paare):
+        for zeile, (knoten, layer, ist_temp) in enumerate(vektor_tripel):
             box = QCheckBox(layer.name())
             box.setChecked(True)
             layer_layout.addWidget(box, zeile, 0)
-            info = QLabel("{} Features".format(layer.featureCount()))
+            info = QLabel(LayerAuswahlDialog._layer_info(layer, ist_temp))
             layer_layout.addWidget(info, zeile, 1)
-            checkboxen.append((box, knoten, layer))
+            checkboxen.append((box, knoten, layer, ist_temp))
+
+        auswahl_layout = QHBoxLayout()
+        alle_button = QPushButton("Alle auswählen")
+        keine_button = QPushButton("Keine auswählen")
+        alle_button.clicked.connect(
+            lambda: [b.setChecked(True) for b, *_ in checkboxen]
+        )
+        keine_button.clicked.connect(
+            lambda: [b.setChecked(False) for b, *_ in checkboxen]
+        )
+        auswahl_layout.addWidget(alle_button)
+        auswahl_layout.addWidget(keine_button)
+        auswahl_layout.addStretch(1)
+        layer_layout.addLayout(auswahl_layout, len(checkboxen), 0, 1, 2)
 
         layout.addWidget(layer_box)
 
@@ -155,8 +183,8 @@ class LayerAuswahlDialog:
         format_layout.addWidget(shape_radio)
 
         gpkg_radio = QRadioButton(
-            "GeoPackage (alle Layer in einer Datei, Stile im "
-            "Unterordner 'styles')"
+            "GeoPackage (alle Layer in einer Datei, Stile inklusive "
+            "Labeling direkt IN der .gpkg gespeichert)"
         )
         format_layout.addWidget(gpkg_radio)
 
@@ -176,8 +204,8 @@ class LayerAuswahlDialog:
             raise Exception("Abbruch")
 
         auswahl = [
-            (knoten, layer)
-            for box, knoten, layer in checkboxen
+            (knoten, layer, ist_temp)
+            for box, knoten, layer, ist_temp in checkboxen
             if box.isChecked()
         ]
         if not auswahl:

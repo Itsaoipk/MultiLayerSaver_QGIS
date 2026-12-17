@@ -1,10 +1,11 @@
 """MultiLayerSaver - Plugin-Einstiegspunkt.
 
 Menueeintrag unter Erweiterungen -> MultiLayerSaver ->
-"Temporaere Layer speichern".
+"Layer speichern".
 
-Ablauf: Alle temporaren (Memory-)Layer anzeigen -> Auswahl per
-Checkbox -> Format waehlen (Shapefiles + QML Standard, GeoPackage
+Ablauf: Alle Vektorlayer des Projekts anzeigen (temporäre Memory-Layer
+UND dateibasierte Layer) -> Auswahl per Checkbox -> Format waehlen
+(Shapefiles + QML Standard, GeoPackage mit Stilen in der Datei
 optional) -> speichern und im Layerstack ersetzen.
 """
 
@@ -14,7 +15,7 @@ from qgis.PyQt.QtWidgets import QAction, QMessageBox
 from qgis.PyQt.QtGui import QIcon
 
 from .auswahl_dialog import LayerAuswahlDialog
-from .speicher_logik import speichern, temporaere_layer_sammeln
+from .speicher_logik import alle_vektorlayer_sammeln, speichern
 
 
 class MultiLayerSaverPlugin:
@@ -29,11 +30,12 @@ class MultiLayerSaverPlugin:
         )
         self.aktion = QAction(
             QIcon(icon_pfad),
-            "Temporäre Layer speichern",
+            "Layer speichern",
             self.iface.mainWindow()
         )
         self.aktion.setToolTip(
-            "Temporäre Layer speichern (inkl. Styling und Beschriftung)"
+            "Alle Vektorlayer speichern - temporär und dateibasiert "
+            "(inkl. Styling und Beschriftung)"
         )
         self.aktion.triggered.connect(self.starten)
 
@@ -49,17 +51,17 @@ class MultiLayerSaverPlugin:
     def starten(self):
 
         try:
-            ogr_paare = temporaere_layer_sammeln()
+            vektor_tripel = alle_vektorlayer_sammeln()
 
             auswahl, ziel, format_ = LayerAuswahlDialog.abfragen(
-                ogr_paare
+                vektor_tripel
             )
 
             erfolgte, fehler = speichern(auswahl, ziel, format_)
 
         except Exception as abbruch:
             text = str(abbruch)
-            if text not in ("Abbruch", "Keine temporären Layer vorhanden."):
+            if text not in ("Abbruch", "Keine Vektorlayer vorhanden."):
                 QMessageBox.critical(
                     None,
                     "MultiLayerSaver",
