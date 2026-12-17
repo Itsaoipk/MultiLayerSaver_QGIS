@@ -242,7 +242,10 @@ def _quell_datei(layer):
 
 
 def _stil_auf_ziel_uebertragen(quelle, ziel_layer):
-    """Aktuellen Stil (inkl. Labeling) direkt im Speicher auf ziel_layer."""
+    """Aktuellen Stil (inkl. Labeling) direkt im Speicher auf ziel_layer.
+
+    Rueckgabe True bei Erfolg.
+    """
 
     try:
         stil = QgsMapLayerStyle()
@@ -250,23 +253,26 @@ def _stil_auf_ziel_uebertragen(quelle, ziel_layer):
         stil.writeToLayer(ziel_layer)
         ziel_layer.setLabelsEnabled(quelle.labelsEnabled())
         ziel_layer.triggerRepaint()
+        return True
     except Exception:
-        pass
+        return False
 
 
-def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
-    """Stil (alle Kategorien inkl. Labeling) IN die GeoPackage schreiben.
+def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None):
+    """Stil (alle Kategorien inkl. Labeling) zur GeoPackage speichern.
 
-    Landet in der Tabelle layer_styles der .gpkg (asDefault=True),
-    damit QGIS den Stil automatisch lädt, sobald der Layer aus dieser
-    Datei geladen wird - portabel mit der einen Datei.
+    1. QML-Datei wird IMMER in den Unterordner 'styles' neben die
+       .gpkg geschrieben (portabel, zum manuellen Nachladen).
+    2. Zusätzlich wird versucht, den Stil IN die .gpkg zu schreiben
+       (layer_styles, asDefault=True via saveStyleToDatabase) - ältere
+       QGIS-Versionen liefern hier abweichende Rückgaben, daher defensiv.
+    3. Auf den geladenen Ziel-Layer wird der Stil direkt angewendet
+       (QgsMapLayerStyle, danach loadNamedStyle aus der QML-Datei mit
+       True-Flag, vgl. qgis/QGIS#54515).
 
-    Fallback: Schlägt saveStyleToDatabase fehl (z. B. ältere
-    QGIS-Version mit abweichender Rückgabe), wird die QML-Datei in
-    den Unterordner 'styles' neben die .gpkg geschrieben und von dort
-    geladen (loadNamedStyle mit True-Flag, vgl. qgis/QGIS#54515).
-
-    Rueckgabe: None bei Erfolg, sonst Fehlermeldung.
+    Rueckgabe: None bei Erfolg (Stil-Probleme landen als Hinweis in
+    `hinweise`, damit der Layer trotzdem ersetzt wird), sonst
+    Fehlermeldung.
     """
 
     doc = QDomDocument()
@@ -288,6 +294,18 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
     if not qml:
         return "Stil-Export lieferte ein leeres QML."
 
+    ordner = os.path.join(os.path.dirname(gpkg_pfad) or ".", "styles")
+    qml_pfad = os.path.join(
+        ordner, dateiname_bereinigen(quelle.name()) + ".qml"
+    )
+    qml_fehler = None
+    try:
+        os.makedirs(ordner, exist_ok=True)
+        with open(qml_pfad, "w", encoding="utf-8") as datei:
+            datei.write(qml)
+    except OSError as ausnahme:
+        qml_fehler = str(ausnahme)
+
     db_fehler = None
     try:
         db_ret = ziel_layer.saveStyleToDatabase(
@@ -304,28 +322,38 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
                 "Erfolgsmeldung ({!r})".format(db_ret)
             )
 
-    if not db_fehler:
-        _stil_auf_ziel_uebertragen(quelle, ziel_layer)
-        return None
+    angewendet = _stil_auf_ziel_uebertragen(quelle, ziel_layer)
+    if not angewendet and qml_fehler is None:
+        angewendet = _stil_laden(ziel_layer, qml_pfad, quelle)
 
-    ordner = os.path.join(os.path.dirname(gpkg_pfad) or ".", "styles")
-    try:
-        os.makedirs(ordner, exist_ok=True)
-        qml_pfad = os.path.join(
-            ordner, dateiname_bereinigen(quelle.name()) + ".qml"
-        )
-        with open(qml_pfad, "w", encoding="utf-8") as datei:
-            datei.write(qml)
-    except OSError as ausnahme:
+    if hinweise is not None:
+        if db_fehler:
+            hinweise.append(
+                "{}: Stil nicht in die GeoPackage geschrieben ({}); "
+                "QML liegt in {}.".format(quelle.name(), db_fehler, qml_pfad)
+            )
+        if qml_fehler:
+            hinweise.append(
+                "{}: QML-Datei konnte nicht geschrieben werden: {}".format(
+                    quelle.name(), qml_fehler
+                )
+            )
+        if not angewendet:
+            hinweise.append(
+                "{}: Stil konnte nicht auf den geladenen Layer angewendet "
+                "werden - bitte Stil manuell aus {} laden.".format(
+                    quelle.name(), qml_pfad
+                )
+            )
+
+    if db_fehler and qml_fehler:
         return (
             "Stil konnte weder in die GeoPackage geschrieben werden "
             "({}) noch als QML-Datei gesichert werden: {}".format(
-                db_fehler, ausnahme
+                db_fehler, qml_fehler
             )
         )
 
-    _stil_laden(ziel_layer, qml_pfad, quelle)
-    _stil_auf_ziel_uebertragen(quelle, ziel_layer)
     return None
 
 
@@ -376,34 +404,42 @@ def _gespeicherten_laden(shp_pfad, gpkg_pfad, gpkg_layername, name):
 
 
 def _stil_laden(ziel, qml_pfad, quelle):
-    """QML-Stil auf den geladenen Layer anwenden (falls vorhanden).
+    """QML-Stil auf den geladenen Layer anwenden; Rueckgabe True bei Erfolg.
 
     Wichtig (vgl. qgis/QGIS#54515): Bei Datenbank-Layern (GeoPackage!)
     laedt loadNamedStyle(pfad) ohne zusaetzliches True-Flag NICHT die
     QML-Datei, sondern einen vorhandenen Default-Stil aus der
     Stildatenbank. Das True-Flag erzwingt das Laden aus der Datei.
+    Der Rückgabewert wird geprüft - loadNamedStyle kann auch ohne
+    Exception false liefern.
     """
 
     if qml_pfad is None:
-        return
+        return False
     if not os.path.exists(qml_pfad):
-        return
+        return False
 
-    geladen = False
+    ok = False
     try:
-        ziel.loadNamedStyle(qml_pfad, True)
-        geladen = True
+        ret = ziel.loadNamedStyle(qml_pfad, True)
+        if isinstance(ret, (tuple, list)):
+            ok = bool(ret[-1]) if ret else False
+        else:
+            ok = bool(ret)
     except TypeError:
         try:
-            ziel.loadNamedStyle(qml_pfad)
-            geladen = True
+            ret = ziel.loadNamedStyle(qml_pfad)
+            if isinstance(ret, (tuple, list)):
+                ok = bool(ret[-1]) if ret else False
+            else:
+                ok = bool(ret)
         except Exception:
-            pass
+            ok = False
     except Exception:
-        pass
+        ok = False
 
-    if not geladen:
-        return
+    if not ok:
+        return False
 
     try:
         ziel.setLabelsEnabled(quelle.labelsEnabled())
@@ -414,6 +450,8 @@ def _stil_laden(ziel, qml_pfad, quelle):
         ziel.triggerRepaint()
     except Exception:
         pass
+
+    return True
 
 
 def _im_layerstack_ersetzen(knoten, ziel):
@@ -559,7 +597,9 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
             return qml_meldung, gpkg_index
         _stil_laden(ziel_layer, qml_pfad, layer)
     else:
-        db_meldung = _stil_in_gpkg_speichern(layer, ziel_layer, ziel)
+        db_meldung = _stil_in_gpkg_speichern(
+            layer, ziel_layer, ziel, hinweise
+        )
         if db_meldung:
             return db_meldung, gpkg_index
         try:
