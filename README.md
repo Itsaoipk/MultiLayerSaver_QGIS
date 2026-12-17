@@ -29,6 +29,7 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.3.1** – **Überschreiben blockierter Zieldateien wieder möglich:** Blockiert ein bereits geladener (alter) Layer die Zieldatei, wird er jetzt automatisch aus dem Projekt entfernt und die Datei überschrieben (mit Hinweis in der Abschlussmeldung) – statt der irreführenden OGR-Meldung „is not a directory“. Löschfehler werden mit Dateipfad gemeldet, `.cpg` wird mitgelöscht.
 - **v0.3.0** – **Alle Vektorlayer speicherbar + GeoPackage mit eingebetteten Stilen:** Der Dialog listet jetzt alle Vektorlayer des Projekts (temporäre Memory-Layer *und* dateibasierte Layer, mit Kennzeichnung und „Alle/Keine auswählen“-Buttons). GeoPackage speichert Styling und Labeling direkt **in der .gpkg** (`saveStyleToDatabase`, als Default-Stil) statt nur als externe QML im `styles/`-Ordner. Schutz gegen Selbstüberschreiben (Layer auf eigene Quelldatei speichern) mit klarer Fehlermeldung.
 
 - **v0.2.0** – **Toolbar-Button mit eigenem SVG-Icon:** "Temporäre Layer speichern" zeigt in der QGIS-Werkzeugleiste jetzt ein eigenes Icon (drei gestapelte Layer-Rauten – der Layerstack – mit grüner Diskette als Speichern-Symbol, `icon.svg`); gilt via `metadata.txt` auch als Plugin-Symbol im Erweiterungs-Dialog. Tooltip beim Hovern. Der Toolbar-Button war bereits vorhanden, hatte bisher aber nur ein Text-Label. Menüeintrag bleibt parallel bestehen.

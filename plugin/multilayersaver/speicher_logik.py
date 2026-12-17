@@ -157,8 +157,8 @@ def _shapefiles_loeschen(ordner, layer_name):
     return None
 
 
-def _ziel_durch_layer_belegt(ziel_pfad):
-    """Name des Projekt-Layers, dessen Quelldatei ziel_pfad ist, sonst None."""
+def _blockierenden_layer_finden(ziel_pfad):
+    """Projekt-Layer, dessen Quelldatei ziel_pfad ist, sonst None."""
 
     ziel_norm = os.path.normcase(os.path.abspath(ziel_pfad))
     for layer in QgsProject.instance().mapLayers().values():
@@ -168,24 +168,32 @@ def _ziel_durch_layer_belegt(ziel_pfad):
             and os.path.isfile(quelle)
             and os.path.normcase(os.path.abspath(quelle)) == ziel_norm
         ):
-            return layer.name()
+            return layer
     return None
 
 
-def _shapefile_speichern(layer, ordner):
-    """Layer als Shapefile schreiben; Rueckgabe (pfad, fehlermeldung)."""
+def _shapefile_speichern(layer, ordner, hinweise=None):
+    """Layer als Shapefile schreiben; Rueckgabe (pfad, fehlermeldung).
+
+    Blockiert ein bereits geladener Layer die Zieldatei (alte
+    gespeicherte Version, unter Windows gesperrt), wird dieser Layer
+    vor dem Löschen automatisch aus dem Projekt entfernt und in
+    `hinweise` vermerkt.
+    """
 
     basis, shp_pfad = _shapefile_pfade(ordner, layer.name())
 
-    belegt_von = _ziel_durch_layer_belegt(shp_pfad)
-    if belegt_von:
-        return None, (
-            "Zieldatei {} wird bereits vom Layer '{}' im Projekt "
-            "verwendet - bitte anderen Zielordner wählen oder den "
-            "Layer vorher aus dem Projekt entfernen.".format(
-                shp_pfad, belegt_von
+    blocker = _blockierenden_layer_finden(shp_pfad)
+    if blocker is not None and blocker.id() != layer.id():
+        blocker_name = blocker.name()
+        QgsProject.instance().removeMapLayer(blocker.id())
+        if hinweise is not None:
+            hinweise.append(
+                "Alter Layer '{}' wurde aus dem Projekt entfernt "
+                "(Zieldatei {} war von ihm belegt).".format(
+                    blocker_name, shp_pfad
+                )
             )
-        )
 
     loesch_fehler = _shapefiles_loeschen(ordner, layer.name())
     if loesch_fehler:
@@ -376,11 +384,12 @@ def speichern(auswahl, ziel, format_):
 
     auswahl: Liste von (knoten, layer, ist_temporaer) - alle Vektorlayer
     des Projekts, nicht nur Memory-Layer.
-    Rueckgabe (erfolgte: list[str], fehler: list[str]).
+    Rueckgabe (erfolgte: list[str], fehler: list[str], hinweise: list[str]).
     """
 
     erfolgte = []
     fehler = []
+    hinweise = []
 
     gpkg_index = 0
     ziel_norm = os.path.normcase(os.path.abspath(ziel))
@@ -404,7 +413,7 @@ def speichern(auswahl, ziel, format_):
                     )
                 )
                 continue
-            shp_pfad, meldung = _shapefile_speichern(layer, ziel)
+            shp_pfad, meldung = _shapefile_speichern(layer, ziel, hinweise)
         else:
             if quell_datei == ziel_norm:
                 fehler.append(
@@ -454,4 +463,4 @@ def speichern(auswahl, ziel, format_):
         erfolgte.append(name)
         _im_layerstack_ersetzen(knoten, ziel_layer)
 
-    return erfolgte, fehler
+    return erfolgte, fehler, hinweise
