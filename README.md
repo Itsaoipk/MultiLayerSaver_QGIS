@@ -1,11 +1,13 @@
 # MultiLayerSaver (QGIS-Plugin)
 
-Speichert mehrere temporäre (Memory-)Layer **gleichzeitig und inklusive
-Styling und Beschriftung** dauerhaft ab und ersetzt sie an derselben
-Stelle im Layerstack. Entwickelt für die Layer der Plugins
+Speichert mehrere Vektorlayer **gleichzeitig und inklusive Styling und
+Beschriftung** dauerhaft ab und ersetzt sie an derselben Stelle im
+Layerstack. Alle Vektorlayer des Projekts stehen zur Auswahl –
+**temporäre (Memory-)Layer ebenso wie dateibasierte Layer** (Shapefile,
+GeoPackage, PostGIS …). Entwickelt für die Layer der Plugins
 [ProfilKoordinatensystem](https://github.com/Itsaoipk/profil-koordinatenraster-qgis)
 und [Profil_Ortho_Import](https://github.com/Itsaoipk/asbuilt-orthobild-import-qgis),
-funktioniert aber mit allen temporären Layern im Projekt.
+funktioniert aber mit allen Vektorlayern im Projekt.
 
 ## Problem, das das Plugin löst
 
@@ -23,17 +25,19 @@ exakt identisch aus.
 | Format | Standard | Beschreibung |
 |---|---|---|
 | **Shapefiles + QML** | ✅ | `.shp` pro Layer, Styling + Labeling als `.qml` daneben. Weitergabe-freundlich (z. B. Landesdenkmalpflege). |
-| GeoPackage | optional | Alle Layer in einer `.gpkg`. |
+| GeoPackage | optional | Alle Layer in einer `.gpkg`, **Stile inklusive Labeling direkt in der Datei** (Tabelle `layer_styles`) – QGIS lädt sie automatisch, die eine Datei ist komplett portabel. |
 
 ## Versionshistorie
+
+- **v0.3.0** – **Alle Vektorlayer speicherbar + GeoPackage mit eingebetteten Stilen:** Der Dialog listet jetzt alle Vektorlayer des Projekts (temporäre Memory-Layer *und* dateibasierte Layer, mit Kennzeichnung und „Alle/Keine auswählen“-Buttons). GeoPackage speichert Styling und Labeling direkt **in der .gpkg** (`saveStyleToDatabase`, als Default-Stil) statt nur als externe QML im `styles/`-Ordner. Schutz gegen Selbstüberschreiben (Layer auf eigene Quelldatei speichern) mit klarer Fehlermeldung.
 
 - **v0.2.0** – **Toolbar-Button mit eigenem SVG-Icon:** "Temporäre Layer speichern" zeigt in der QGIS-Werkzeugleiste jetzt ein eigenes Icon (drei gestapelte Layer-Rauten – der Layerstack – mit grüner Diskette als Speichern-Symbol, `icon.svg`); gilt via `metadata.txt` auch als Plugin-Symbol im Erweiterungs-Dialog. Tooltip beim Hovern. Der Toolbar-Button war bereits vorhanden, hatte bisher aber nur ein Text-Label. Menüeintrag bleibt parallel bestehen.
 
 ## Bedienung
 
-1. **Erweiterungen → MultiLayerSaver → „Temporäre Layer speichern"**
-2. Im Dialog: Layer per Checkbox abwählen, Zielordner wählen, Format belassen (Shapefile) oder umschalten
-3. Speichern – die temporären Layer werden im Layerstack durch die gespeicherten ersetzt
+1. **Erweiterungen → MultiLayerSaver → „Layer speichern"**
+2. Im Dialog: Layer per Checkbox abwählen (alle Vektorlayer vorausgewählt), Zielordner bzw. GeoPackage-Datei wählen, Format belassen (Shapefile) oder umschalten
+3. Speichern – die ausgewählten Layer werden im Layerstack durch die gespeicherten ersetzt
 
 ## Fehlerdiagnose
 
