@@ -174,16 +174,17 @@ def _blockierenden_layer_finden(ziel_pfad):
     return None
 
 
-def _shapefile_speichern(layer, ordner, hinweise=None):
+def _shapefile_speichern(layer, ordner, hinweise=None, basis_name=None):
     """Layer als Shapefile schreiben; Rueckgabe (pfad, fehlermeldung).
 
     Blockiert ein bereits geladener Layer die Zieldatei (alte
     gespeicherte Version, unter Windows gesperrt), wird dieser Layer
     vor dem Löschen automatisch aus dem Projekt entfernt und in
-    `hinweise` vermerkt.
+    `hinweise` vermerkt. basis_name: bereits eindeutiger Dateibasisname
+    (bei doppelten Layernamen im selben Lauf ..._2, ..._3).
     """
 
-    basis, shp_pfad = _shapefile_pfade(ordner, layer.name())
+    basis, shp_pfad = _shapefile_pfade(ordner, basis_name or layer.name())
 
     blocker = _blockierenden_layer_finden(shp_pfad)
     if blocker is not None and blocker.id() != layer.id():
@@ -197,7 +198,9 @@ def _shapefile_speichern(layer, ordner, hinweise=None):
                 )
             )
 
-    loesch_fehler = _shapefiles_loeschen(ordner, layer.name())
+    loesch_fehler = _shapefiles_loeschen(
+        ordner, basis_name or layer.name()
+    )
     if loesch_fehler:
         return None, loesch_fehler
 
@@ -534,12 +537,13 @@ def _ueberschreiben_erlaubt(konflikte):
 
 
 def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
-                     hinweise, gpkg_namen):
+                     hinweise, gpkg_namen, shp_namen):
     """Einzelnen Layer speichern und im Layerstack ersetzen.
 
     Rueckgabe (fehlermeldung oder None, neuer gpkg_index).
-    gpkg_namen: Set der bereits vergebenen GPKG-Tabellennamen (doppelte
-    Layernamen würden sich sonst in der .gpkg gegenseitig überschreiben).
+    gpkg_namen / shp_namen: Sets der bereits vergebenen GPKG-Tabellen-
+    bzw. Shapefile-Dateinamen (doppelte Layernamen würden sich sonst
+    gegenseitig überschreiben bzw. im selben Lauf aus dem Projekt werfen).
     """
 
     name = layer.name()
@@ -550,7 +554,21 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
     meldung = None
 
     if format_ == "shapefile":
-        _basis, shp_pfad = _shapefile_pfade(ziel, name)
+        basis = dateiname_bereinigen(name)
+        shp_basis = basis
+        zaehler = 2
+        while shp_basis in shp_namen:
+            shp_basis = "{}_{}".format(basis, zaehler)
+            zaehler += 1
+        if shp_basis != basis:
+            hinweise.append(
+                "{}: Zieldatei '{}.shp' war in diesem Lauf bereits "
+                "vergeben - gespeichert als '{}.shp'.".format(
+                    name, basis, shp_basis
+                )
+            )
+        shp_namen.add(shp_basis)
+        _basis, shp_pfad = _shapefile_pfade(ziel, shp_basis)
         if quell_datei == os.path.normcase(os.path.abspath(shp_pfad)):
             return (
                 "Quell- und Zieldatei sind identisch ({}) - "
@@ -559,7 +577,9 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
                 ),
                 gpkg_index,
             )
-        shp_pfad, meldung = _shapefile_speichern(layer, ziel, hinweise)
+        shp_pfad, meldung = _shapefile_speichern(
+            layer, ziel, hinweise, shp_basis
+        )
     else:
         if quell_datei == ziel_norm:
             return (
@@ -630,6 +650,7 @@ def speichern(auswahl, ziel, format_):
     gpkg_index = 0
     ziel_norm = os.path.normcase(os.path.abspath(ziel))
     gpkg_namen = set()
+    shp_namen = set()
 
     konflikte = _konflikte_finden(auswahl, ziel, format_)
     ueberschreiben = _ueberschreiben_erlaubt(konflikte)
@@ -649,7 +670,7 @@ def speichern(auswahl, ziel, format_):
         try:
             meldung, gpkg_index = _layer_speichern(
                 knoten, layer, ziel, format_, gpkg_index, ziel_norm,
-                hinweise, gpkg_namen
+                hinweise, gpkg_namen, shp_namen
             )
         except Exception as ausnahme:
             fehler.append(
