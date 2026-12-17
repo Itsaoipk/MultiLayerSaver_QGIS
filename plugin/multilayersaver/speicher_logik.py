@@ -13,6 +13,7 @@ Layer ladet und ist valide? Die Meldung nennt Pfad und Ursache.
 import os
 import re
 
+from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.PyQt.QtXml import QDomDocument
 from qgis.core import (
     QgsProject,
@@ -379,6 +380,54 @@ def _im_layerstack_ersetzen(knoten, ziel):
     QgsProject.instance().removeMapLayer(alte_id)
 
 
+def _konflikte_finden(auswahl, ziel, format_):
+    """Layer, deren Zieldatei im Zielordner bereits existiert.
+
+    Rueckgabe: Liste von (layer_name, ziel_pfad, blocker_name oder None).
+    Nur Shapefile-Modus (GeoPackage überschreibt Layer in der Datei
+    kontrolliert via CreateOrOverwriteLayer).
+    """
+
+    konflikte = []
+    if format_ != "shapefile":
+        return konflikte
+
+    for _knoten, layer, _ist_temp in auswahl:
+        _basis, shp_pfad = _shapefile_pfade(ziel, layer.name())
+        if not os.path.exists(shp_pfad):
+            continue
+        blocker = _blockierenden_layer_finden(shp_pfad)
+        if blocker is not None and blocker.id() != layer.id():
+            konflikte.append((layer.name(), shp_pfad, blocker.name()))
+        else:
+            konflikte.append((layer.name(), shp_pfad, None))
+
+    return konflikte
+
+
+def _ueberschreiben_erlaubt(konflikte):
+    """Fragt vor dem Überschreiben bestehender Zieldateien nach (Ja/Nein)."""
+
+    if not konflikte:
+        return True
+
+    namen = "\n - ".join(
+        "{} (belegt von Layer '{}')".format(n, b) if b else n
+        for n, _pfad, b in konflikte
+    )
+    antwort = QMessageBox.question(
+        None,
+        "MultiLayerSaver",
+        "Folgende Zieldateien existieren bereits im Zielordner:\n"
+        " - {}\n\n"
+        "Überschreiben? (Bereits geladene alte Layer werden dabei "
+        "aus dem Projekt ersetzt.)".format(namen),
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.No
+    )
+    return antwort == QMessageBox.Yes
+
+
 def speichern(auswahl, ziel, format_):
     """Haupteinstieg: Auswahl speichern und Layerstack aktualisieren.
 
@@ -394,9 +443,20 @@ def speichern(auswahl, ziel, format_):
     gpkg_index = 0
     ziel_norm = os.path.normcase(os.path.abspath(ziel))
 
+    konflikte = _konflikte_finden(auswahl, ziel, format_)
+    ueberschreiben = _ueberschreiben_erlaubt(konflikte)
+    konflikt_namen = {n for n, _pfad, _b in konflikte}
+
     for knoten, layer, _ist_temp in auswahl:
 
         name = layer.name()
+
+        if name in konflikt_namen and not ueberschreiben:
+            hinweise.append(
+                "{}: nicht gespeichert - Zieldatei existiert bereits "
+                "und Überschreiben wurde abgelehnt.".format(name)
+            )
+            continue
 
         quell_datei = _quell_datei(layer)
 

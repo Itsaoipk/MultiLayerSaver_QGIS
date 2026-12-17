@@ -29,6 +29,7 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.3.2** – **Vor dem Überschreiben wird gefragt:** Existiert eine Zieldatei im gewählten Zielordner bereits (ggf. belegt von einem geladenen alten Layer), erscheint eine Ja/Nein-Abfrage (Default: Nein). Bei „Ja“ wird überschrieben und der alte Layer ersetzt, bei „Nein“ werden die betroffenen Layer übersprungen und in den Hinweisen aufgeführt.
 - **v0.3.1** – **Überschreiben blockierter Zieldateien wieder möglich:** Blockiert ein bereits geladener (alter) Layer die Zieldatei, wird er jetzt automatisch aus dem Projekt entfernt und die Datei überschrieben (mit Hinweis in der Abschlussmeldung) – statt der irreführenden OGR-Meldung „is not a directory“. Löschfehler werden mit Dateipfad gemeldet, `.cpg` wird mitgelöscht.
 - **v0.3.0** – **Alle Vektorlayer speicherbar + GeoPackage mit eingebetteten Stilen:** Der Dialog listet jetzt alle Vektorlayer des Projekts (temporäre Memory-Layer *und* dateibasierte Layer, mit Kennzeichnung und „Alle/Keine auswählen“-Buttons). GeoPackage speichert Styling und Labeling direkt **in der .gpkg** (`saveStyleToDatabase`, als Default-Stil) statt nur als externe QML im `styles/`-Ordner. Schutz gegen Selbstüberschreiben (Layer auf eigene Quelldatei speichern) mit klarer Fehlermeldung.
 
