@@ -21,7 +21,7 @@ from qgis.core import (
     QgsLayerTreeLayer
 )
 
-SHP_ERWEITERUNGEN = (".shp", ".shx", ".dbf", ".prj", ".qml")
+SHP_ERWEITERUNGEN = (".shp", ".shx", ".dbf", ".prj", ".qml", ".cpg")
 
 
 def alle_vektorlayer_sammeln():
@@ -131,7 +131,13 @@ def _vektor_schreiben(layer, pfad, optionen):
 
 
 def _shapefiles_loeschen(ordner, layer_name):
-    """Alte Dateien eines Layers entfernen (fuer saubere Ueberschreibung)."""
+    """Alte Dateien eines Layers entfernen (fuer saubere Ueberschreibung).
+
+    Rueckgabe: None bei Erfolg, sonst Fehlermeldung. Ein Löschfehler
+    (z. B. Datei von QGIS gesperrt, weil der gespeicherte Layer im
+    Projekt geladen ist) wird NICHT verschwiegen - sonst meldet OGR
+    nur die irreführende Folgefehlermeldung "... is not a directory".
+    """
 
     basis, _ = _shapefile_pfade(ordner, layer_name)
     for endung in SHP_ERWEITERUNGEN:
@@ -139,15 +145,51 @@ def _shapefiles_loeschen(ordner, layer_name):
         if os.path.exists(pfad):
             try:
                 os.remove(pfad)
-            except OSError:
-                pass
+            except OSError as ausnahme:
+                return (
+                    "Bestehende Datei konnte nicht gelöscht werden: "
+                    "{} ({}). Die Datei ist evtl. gesperrt, weil der "
+                    "gespeicherte Layer noch im Projekt geladen ist - "
+                    "Layer entfernen oder anderen Zielordner wählen.".format(
+                        pfad, ausnahme
+                    )
+                )
+    return None
+
+
+def _ziel_durch_layer_belegt(ziel_pfad):
+    """Name des Projekt-Layers, dessen Quelldatei ziel_pfad ist, sonst None."""
+
+    ziel_norm = os.path.normcase(os.path.abspath(ziel_pfad))
+    for layer in QgsProject.instance().mapLayers().values():
+        quelle = layer.source().split("|")[0]
+        if (
+            quelle
+            and os.path.isfile(quelle)
+            and os.path.normcase(os.path.abspath(quelle)) == ziel_norm
+        ):
+            return layer.name()
+    return None
 
 
 def _shapefile_speichern(layer, ordner):
     """Layer als Shapefile schreiben; Rueckgabe (pfad, fehlermeldung)."""
 
     basis, shp_pfad = _shapefile_pfade(ordner, layer.name())
-    _shapefiles_loeschen(ordner, layer.name())
+
+    belegt_von = _ziel_durch_layer_belegt(shp_pfad)
+    if belegt_von:
+        return None, (
+            "Zieldatei {} wird bereits vom Layer '{}' im Projekt "
+            "verwendet - bitte anderen Zielordner wählen oder den "
+            "Layer vorher aus dem Projekt entfernen.".format(
+                shp_pfad, belegt_von
+            )
+        )
+
+    loesch_fehler = _shapefiles_loeschen(ordner, layer.name())
+    if loesch_fehler:
+        return None, loesch_fehler
 
     optionen = _schreiboptionen("shapefile", ordner, 0, layer.name())
     erfolg, meldung = _vektor_schreiben(layer, shp_pfad, optionen)
