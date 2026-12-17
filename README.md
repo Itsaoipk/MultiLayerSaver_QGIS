@@ -29,6 +29,7 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.3.9** – **Keine wirren Stile mehr in der GPKG:** Vor dem Schreiben werden vorhandene DB-Stile des Layers aus `layer_styles` gelöscht (`listStylesInDatabase` + `deleteStyleFromDatabase`). Sonst akkumulieren sich bei wiederholtem Speichern in dieselbe .gpkg mehrere Einträge/Defaults – QGIS lädt dann falsche oder chaotische Stile.
 - **v0.3.8** – **Stil doppelt in der GPKG verankern:** Nach dem Anwenden des Stils auf den Ziel-Layer wird zusätzlich `saveDefaultStyle()` aufgerufen – damit liegt der Stil mit `useAsDefault = 1` in `layer_styles`, und QGIS wendet ihn beim Hinzufügen der .gpkg (z. B. Drag&Drop) automatisch an. (Neben `saveStyleToDatabase` und der QML im `styles/`-Ordner.)
 - **v0.3.7** – **Doppelte Layernamen auch im Shapefile-Modus verlustfrei:** Zwei Layer mit gleichem Namen im selben Lauf bekommen eindeutige Zieldateien (`Aufmaß Profil_2.shp` …) mit Hinweis – vorher schrieb der zweite auf die Datei des ersten und warf diesen aus dem Projekt („die Hälfte fehlt“).
 - **v0.3.6** – **saveStyleToDatabase-Rückgabe korrekt interpretiert + eindeutige QML-Namen:** QGIS 3.44 liefert einen einfachen String zurück (`''` = leere Fehlermeldung = Erfolg) – wird jetzt als Erfolg gewertet, statt als Fehlermeldung. Doppelte Layernamen (z. B. mehrere Profile mit „Aufmaß Profil“) erzeugen eindeutige QML-Dateinamen im `styles/`-Ordner (`Aufmaß Profil_2.qml`), passend zum GPKG-Tabellennamen.

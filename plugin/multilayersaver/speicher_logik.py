@@ -261,6 +261,31 @@ def _stil_auf_ziel_uebertragen(quelle, ziel_layer):
         return False
 
 
+def _db_stile_bereinigen(ziel_layer):
+    """Alle vorhandenen DB-Stile des Layers löschen.
+
+    Sonst akkumulieren sich in layer_styles bei wiederholtem Speichern
+    mehrere Einträge (ggf. mehrere useAsDefault) - QGIS lädt dann
+    chaotische/falsche Stile („durcheinander“).
+    """
+
+    try:
+        ret = ziel_layer.listStylesInDatabase()
+    except Exception:
+        return
+
+    ids = []
+    if isinstance(ret, (tuple, list)):
+        for element in ret:
+            if isinstance(element, list):
+                ids.extend(i for i in element if isinstance(i, int))
+    for sid in ids:
+        try:
+            ziel_layer.deleteStyleFromDatabase(str(sid))
+        except Exception:
+            pass
+
+
 def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
                             qml_name=None):
     """Stil (alle Kategorien inkl. Labeling) zur GeoPackage speichern.
@@ -297,6 +322,8 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
     qml = doc.toString()
     if not qml:
         return "Stil-Export lieferte ein leeres QML."
+
+    _db_stile_bereinigen(ziel_layer)
 
     ordner = os.path.join(os.path.dirname(gpkg_pfad) or ".", "styles")
     qml_pfad = os.path.join(

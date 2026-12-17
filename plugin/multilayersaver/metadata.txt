@@ -2,7 +2,7 @@
 name=MultiLayerSaver
 qgisMinimumVersion=3.16
 description=Speichert mehrere Vektorlayer gleichzeitig (temporär und dateibasiert) als Shapefiles (mit Stil und Beschriftung als QML) oder GeoPackage (Stile direkt in der .gpkg) und ersetzt sie im Layerstack.
-version=0.3.8
+version=0.3.9
 author=Itsaoipk
 email=Itsaoipk@users.noreply.github.com
 about=MultiLayerSaver speichert Vektorlayer aus QGIS-Projekten dauerhaft ab - temporäre (Memory-)Layer ebenso wie dateibasierte Layer - inklusive Styling und Labeling. GeoPackage speichert die Stile direkt in der Datei, Shapefiles bekommen eine QML daneben. Die Quell-Layer werden an derselben Stelle im Layerstack ersetzt.
