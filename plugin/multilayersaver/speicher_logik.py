@@ -235,33 +235,72 @@ def _quell_datei(layer):
     return None
 
 
-def _stil_in_gpkg_speichern(quelle, ziel_layer):
+def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad):
     """Stil (alle Kategorien inkl. Labeling) IN die GeoPackage schreiben.
 
     Landet in der Tabelle layer_styles der .gpkg (asDefault=True),
     damit QGIS den Stil automatisch lädt, sobald der Layer aus dieser
-    Datei geladen wird - portabel mit der einen Datei. Rueckgabe:
-    None bei Erfolg, sonst Fehlermeldung.
+    Datei geladen wird - portabel mit der einen Datei.
+
+    Fallback: Schlägt saveStyleToDatabase fehl (z. B. ältere
+    QGIS-Version mit abweichender Rückgabe), wird die QML-Datei in
+    den Unterordner 'styles' neben die .gpkg geschrieben und von dort
+    geladen (loadNamedStyle mit True-Flag, vgl. qgis/QGIS#54515).
+
+    Rueckgabe: None bei Erfolg, sonst Fehlermeldung.
     """
 
     doc = QDomDocument()
-    fehler = quelle.exportNamedStyle(doc)
-    if fehler:
-        return "Stil konnte nicht exportiert werden: {}".format(fehler)
+    try:
+        export_ret = quelle.exportNamedStyle(doc)
+    except Exception as ausnahme:
+        return "Stil konnte nicht exportiert werden: {}".format(ausnahme)
+
+    if isinstance(export_ret, (tuple, list)):
+        export_fehler = str(export_ret[0]) if export_ret else ""
+    else:
+        export_fehler = str(export_ret or "")
+    if export_fehler:
+        return "Stil konnte nicht exportiert werden: {}".format(
+            export_fehler
+        )
 
     qml = doc.toString()
     if not qml:
         return "Stil-Export lieferte ein leeres QML."
 
-    _, db_fehler = ziel_layer.saveStyleToDatabase(
-        quelle.name(), qml, True, ""
-    )
-    if db_fehler:
+    db_fehler = None
+    try:
+        db_ret = ziel_layer.saveStyleToDatabase(
+            quelle.name(), qml, True, ""
+        )
+        if isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
+            db_fehler = str(db_ret[1] or "")
+        elif db_ret in (None, (), []):
+            db_fehler = None
+    except Exception as ausnahme:
+        db_fehler = str(ausnahme)
+
+    if not db_fehler:
+        return None
+
+    ordner = os.path.join(os.path.dirname(gpkg_pfad) or ".", "styles")
+    try:
+        os.makedirs(ordner, exist_ok=True)
+        qml_pfad = os.path.join(
+            ordner, dateiname_bereinigen(quelle.name()) + ".qml"
+        )
+        with open(qml_pfad, "w", encoding="utf-8") as datei:
+            datei.write(qml)
+    except OSError as ausnahme:
         return (
-            "Stil konnte nicht in die GeoPackage geschrieben werden: "
-            "{}".format(db_fehler)
+            "Stil konnte weder in die GeoPackage geschrieben werden "
+            "({}) noch als QML-Datei gesichert werden: {}".format(
+                db_fehler, ausnahme
+            )
         )
 
+    _stil_laden(ziel_layer, qml_pfad, quelle)
     return None
 
 
@@ -428,6 +467,74 @@ def _ueberschreiben_erlaubt(konflikte):
     return antwort == QMessageBox.Yes
 
 
+def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
+                     hinweise):
+    """Einzelnen Layer speichern und im Layerstack ersetzen.
+
+    Rueckgabe (fehlermeldung oder None, neuer gpkg_index).
+    """
+
+    name = layer.name()
+    quell_datei = _quell_datei(layer)
+
+    shp_pfad = None
+    meldung = None
+
+    if format_ == "shapefile":
+        _basis, shp_pfad = _shapefile_pfade(ziel, name)
+        if quell_datei == os.path.normcase(os.path.abspath(shp_pfad)):
+            return (
+                "Quell- und Zieldatei sind identisch ({}) - "
+                "Layer wird nicht auf sich selbst gespeichert.".format(
+                    shp_pfad
+                ),
+                gpkg_index,
+            )
+        shp_pfad, meldung = _shapefile_speichern(layer, ziel, hinweise)
+    else:
+        if quell_datei == ziel_norm:
+            return (
+                "Layer stammt bereits aus dieser GeoPackage "
+                "({}) - Speichern auf sich selbst nicht sinnvoll.".format(
+                    ziel
+                ),
+                gpkg_index,
+            )
+        meldung = _gpkg_speichern(layer, ziel, gpkg_index)
+        gpkg_index += 1
+
+    if meldung:
+        return meldung, gpkg_index
+
+    gpkg_layername = (
+        _gpkg_layername(name) if format_ == "geopackage" else None
+    )
+    ziel_layer, meldung = _gespeicherten_laden(
+        shp_pfad, ziel, gpkg_layername, name
+    )
+    if meldung:
+        return meldung, gpkg_index
+
+    if format_ == "shapefile":
+        qml_pfad = os.path.splitext(shp_pfad)[0] + ".qml"
+        qml_meldung = _stil_speichern(layer, qml_pfad)
+        if qml_meldung:
+            return qml_meldung, gpkg_index
+        _stil_laden(ziel_layer, qml_pfad, layer)
+    else:
+        db_meldung = _stil_in_gpkg_speichern(layer, ziel_layer, ziel)
+        if db_meldung:
+            return db_meldung, gpkg_index
+        try:
+            ziel_layer.setLabelsEnabled(layer.labelsEnabled())
+            ziel_layer.triggerRepaint()
+        except Exception:
+            pass
+
+    _im_layerstack_ersetzen(knoten, ziel_layer)
+    return None, gpkg_index
+
+
 def speichern(auswahl, ziel, format_):
     """Haupteinstieg: Auswahl speichern und Layerstack aktualisieren.
 
@@ -458,69 +565,21 @@ def speichern(auswahl, ziel, format_):
             )
             continue
 
-        quell_datei = _quell_datei(layer)
-
-        shp_pfad = None
-        meldung = None
-
-        if format_ == "shapefile":
-            basis, shp_pfad = _shapefile_pfade(ziel, name)
-            if quell_datei == os.path.normcase(os.path.abspath(shp_pfad)):
-                fehler.append(
-                    "{}: Quell- und Zieldatei sind identisch ({}) - "
-                    "Layer wird nicht auf sich selbst gespeichert.".format(
-                        name, shp_pfad
-                    )
-                )
-                continue
-            shp_pfad, meldung = _shapefile_speichern(layer, ziel, hinweise)
-        else:
-            if quell_datei == ziel_norm:
-                fehler.append(
-                    "{}: Layer stammt bereits aus dieser GeoPackage "
-                    "({}) - Speichern auf sich selbst nicht sinnvoll.".format(
-                        name, ziel
-                    )
-                )
-                continue
-            meldung = _gpkg_speichern(layer, ziel, gpkg_index)
-            gpkg_index += 1
+        try:
+            meldung, gpkg_index = _layer_speichern(
+                knoten, layer, ziel, format_, gpkg_index, ziel_norm,
+                hinweise
+            )
+        except Exception as ausnahme:
+            fehler.append(
+                "{}: Unerwarteter Fehler: {}".format(name, ausnahme)
+            )
+            continue
 
         if meldung:
             fehler.append("{}: {}".format(name, meldung))
             continue
-
-        gpkg_layername = (
-            _gpkg_layername(name) if format_ == "geopackage"
-            else None
-        )
-        ziel_layer, meldung = _gespeicherten_laden(
-            shp_pfad, ziel, gpkg_layername, name
-        )
-
-        if meldung:
-            fehler.append("{}: {}".format(name, meldung))
-            continue
-
-        if format_ == "shapefile":
-            qml_pfad = os.path.splitext(shp_pfad)[0] + ".qml"
-            qml_meldung = _stil_speichern(layer, qml_pfad)
-            if qml_meldung:
-                fehler.append("{}: {}".format(name, qml_meldung))
-                continue
-            _stil_laden(ziel_layer, qml_pfad, layer)
-        else:
-            db_meldung = _stil_in_gpkg_speichern(layer, ziel_layer)
-            if db_meldung:
-                fehler.append("{}: {}".format(name, db_meldung))
-                continue
-            try:
-                ziel_layer.setLabelsEnabled(layer.labelsEnabled())
-                ziel_layer.triggerRepaint()
-            except Exception:
-                pass
 
         erfolgte.append(name)
-        _im_layerstack_ersetzen(knoten, ziel_layer)
 
     return erfolgte, fehler, hinweise
