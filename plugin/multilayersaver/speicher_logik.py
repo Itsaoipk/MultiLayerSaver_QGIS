@@ -274,13 +274,23 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     if index > 0 or os.path.exists(gpkg_pfad):
         creation_options.append("APPEND_SUBDATASET=YES")
 
+    # GPKG-Kacheln unterstuetzen nur north-up (nicht gedrehte) Raster.
+    # Layout-VRTs sind aber rotiert (Anker-Fit mit Rotation) -> gdal.Warp
+    # rechnet vor dem Schreiben in ein nord-up-Raster um (CRS/Aufloesung bleiben).
     try:
-        gdal.Translate(
-            gpkg_pfad, quelle, format="GPKG",
-            creationOptions=creation_options
-        )
+        src = gdal.Open(quelle)
+        warp_kwargs = dict(format="GPKG", creationOptions=creation_options)
+        if src is not None:
+            warp_kwargs["width"] = src.RasterXSize
+            warp_kwargs["height"] = src.RasterYSize
+            if src.GetProjection():
+                warp_kwargs["dstSRS"] = src.GetProjection()
+        gdal.Warp(gpkg_pfad, quelle, **warp_kwargs)
     except Exception as ausnahme:
-        return None, "GDAL-Translate fehlgeschlagen: {}".format(ausnahme)
+        return None, (
+            "GDAL-Warp fehlgeschlagen (bei gedrehten VRTs normal, "
+            "wenn north-up fehlt): {}".format(ausnahme)
+        )
 
     ds = gdal.Open(gpkg_pfad)
     if ds is None:
