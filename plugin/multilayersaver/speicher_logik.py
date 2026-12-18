@@ -17,6 +17,7 @@ from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.PyQt.QtXml import QDomDocument
 from qgis.core import (
     QgsProject,
+    QgsSettings,
     QgsVectorFileWriter,
     QgsVectorLayer,
     QgsLayerTreeLayer,
@@ -337,23 +338,40 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
     except OSError as ausnahme:
         qml_fehler = str(ausnahme)
 
-    db_fehler = None
+    # Rezept aus dem QGIS-Kern (native:package, qgsalgorithmpackage.cpp):
+    # Stil per importNamedStyle in den gespeicherten Layer uebernehmen und
+    # erst dann als Default in die DB schreiben - umgeht qgis/QGIS#42988
+    # (falscher f_table_name bei mehreren Layern -> wirre Stile).
     try:
-        db_ret = ziel_layer.saveStyleToDatabase(
-            quelle.name(), qml, True, ""
-        )
+        doc2 = QDomDocument()
+        doc2.setContent(qml)
+        ziel_layer.importNamedStyle(doc2)
+    except Exception:
+        pass
+
+    style_name = qml_name or quelle.name()
+    db_fehler = None
+    settings = QgsSettings()
+    prev_overwrite = settings.value("qgis/overwriteStyle")
+    try:
+        settings.setValue("qgis/overwriteStyle", True)
+        if hasattr(ziel_layer, "saveStyleToDatabaseV2"):
+            try:
+                ziel_layer.saveStyleToDatabaseV2(style_name, "", True, "")
+            except TypeError:
+                ziel_layer.saveStyleToDatabase(style_name, qml, True, "")
+        else:
+            db_ret = ziel_layer.saveStyleToDatabase(
+                style_name, qml, True, ""
+            )
+            if isinstance(db_ret, str):
+                db_fehler = db_ret
+            elif isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
+                db_fehler = str(db_ret[1] or "")
     except Exception as ausnahme:
         db_fehler = str(ausnahme)
-    else:
-        if isinstance(db_ret, str):
-            db_fehler = db_ret
-        elif isinstance(db_ret, (tuple, list)) and len(db_ret) > 1:
-            db_fehler = str(db_ret[1] or "")
-        else:
-            db_fehler = (
-                "saveStyleToDatabase lieferte keine verwertbare "
-                "Erfolgsmeldung ({!r})".format(db_ret)
-            )
+    finally:
+        settings.setValue("qgis/overwriteStyle", prev_overwrite)
 
     angewendet = _stil_auf_ziel_uebertragen(quelle, ziel_layer)
     if not angewendet and qml_fehler is None:
