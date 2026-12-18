@@ -228,11 +228,29 @@ def _gpkg_speichern(layer, gpkg_pfad, index, gpkg_layername=None):
     return None
 
 
-def _raster_in_gpkg_speichern(layer, gpkg_pfad, index):
+def _vrt_abhaengigkeiten(quelle):
+    """Absolute SourceFilename-Eintraege einer VRT auslesen (Portabilitäts-Check).
+
+    Layout-VRTs verweisen mit relativeToVRT="0" auf absolute Pfade
+    (TIFF/Profil-VRT) - bricht beim Verschieben des Ordners.
+    """
+
+    try:
+        with open(quelle, "r", encoding="utf-8", errors="replace") as f:
+            xml = f.read()
+    except OSError:
+        return []
+    return re.findall(
+        r'<SourceFilename relativeToVRT="0">([^<]+)</SourceFilename>', xml
+    )
+
+
+def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     """Raster (z. B. Orthobild-VRT/-TIF) als Tiles in die GeoPackage schreiben.
 
     Via GDAL (format=GPKG, APPEND_SUBDATASET bei weiteren Rastern).
-    Rueckgabe (subdataset_name wie 'GPKG:pfad:tabelle', fehlermeldung).
+    Bei VRT-Quellen werden absolute SourceFilename-Abhaengigkeiten als
+    Hinweis gemeldet. Rueckgabe (subdataset, fehlermeldung).
     """
 
     try:
@@ -277,6 +295,18 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index):
     pruef = gdal.Open(sub)
     if pruef is None or pruef.RasterCount == 0:
         return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)
+
+    if hinweise is not None and quelle.lower().endswith(".vrt"):
+        deps = _vrt_abhaengigkeiten(quelle)
+        if deps:
+            hinweise.append(
+                "{}: VRT verweist absolut auf {} Datei(en) (z. B. {}). "
+                "Die GPKG-Kacheln sind davon unabhängig, aber die VRT "
+                "selbst bricht, wenn der Ordner verschoben wird.".format(
+                    layer.name(), len(deps), deps[0]
+                )
+            )
+
     return sub, None
 
 
@@ -635,29 +665,20 @@ def _ueberschreiben_erlaubt(konflikte):
     return antwort == QMessageBox.Yes
 
 
-def _raster_speichern_und_ersetzen(knoten, layer, gpkg_pfad, gpkg_index):
-    """Raster als Tiles in die GPKG schreiben und im Layerstack ersetzen.
+def _raster_in_gpkg_einbetten(layer, gpkg_pfad, gpkg_index, hinweise=None):
+    """Raster als Tiles in die GPKG schreiben.
 
-    Rueckgabe (subdataset, fehlermeldung, neuer gpkg_index).
+    Der Original-Layer im Projekt wird NICHT umgebogen: QGIS speichert
+    GPKG-Raster-Subdatasets teils in der Vektor-URI-Form
+    ("pfad"|layername=tabelle), was beim Neuladen zu „Datenquelle
+    reparieren“ führt. Rueckgabe (subdataset, fehlermeldung, index+1).
     """
 
-    sub, meldung = _raster_in_gpkg_speichern(layer, gpkg_pfad, gpkg_index)
+    sub, meldung = _raster_in_gpkg_speichern(
+        layer, gpkg_pfad, gpkg_index, hinweise
+    )
     if meldung:
         return None, meldung, gpkg_index
-
-    # URI explizit bauen (rsplit wegen Laufwerks-Doppelpunkt unter Windows)
-    table = sub.rsplit(":", 1)[-1]
-    uri = "GPKG:{}:{}".format(gpkg_pfad, table)
-    ziel = QgsRasterLayer(uri, layer.name(), "gdal")
-    if not ziel.isValid():
-        ziel = QgsRasterLayer(sub, layer.name(), "gdal")
-    if not ziel.isValid():
-        return None, (
-            "Raster-Subdataset '{}' (URI '{}') ist ungültig - "
-            "Original-Layer bleibt erhalten.".format(sub, uri)
-        ), gpkg_index
-
-    _im_layerstack_ersetzen(knoten, ziel)
     return sub, None, gpkg_index + 1
 
 
@@ -788,8 +809,8 @@ def speichern(auswahl, ziel, format_):
                 )
                 continue
             try:
-                _sub, meldung, gpkg_index = _raster_speichern_und_ersetzen(
-                    knoten, layer, ziel, gpkg_index
+                sub, meldung, gpkg_index = _raster_in_gpkg_einbetten(
+                    layer, ziel, gpkg_index, hinweise
                 )
             except Exception as ausnahme:
                 fehler.append(
@@ -800,6 +821,10 @@ def speichern(auswahl, ziel, format_):
                 fehler.append("{}: {}".format(name, meldung))
                 continue
             erfolgte.append(name)
+            hinweise.append(
+                "{}: als Kacheln in die GeoPackage eingebettet ({}); "
+                "Original-Layer bleibt im Projekt.".format(name, sub)
+            )
             continue
 
         if name in konflikt_namen and not ueberschreiben:

@@ -39,6 +39,8 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.4.5** – **VRT-Portabilitäts-Hinweis:** Beim Einbetten einer VRT werden absolute `SourceFilename`-Abhängigkeiten (`relativeToVRT="0"`, typisch für Layout-VRTs) als Hinweis in der Abschlussmeldung ausgegeben. Die GPKG-Kacheln selbst sind self-contained.
+- **v0.4.4** – **Raster-Einbettung ohne Layer-Umbiegung:** Raster (VRT/Ortho) werden als Kacheln in die .gpkg geschrieben, der Original-Layer bleibt im Projekt (Hinweis in der Abschlussmeldung). Hintergrund: QGIS speichert GPKG-Raster-Subdatasets teils in der Vektor-URI-Form (`"pfad"|layername=tabelle`) – das führte zu „Datenquelle reparieren“ mit Ausrufezeichen. Jetzt kann kein kaputter Layer mehr entstehen.
 - **v0.4.3** – Raster-URI robuster: Subdataset-URI wird explizit als `GPKG:<pfad>:<tabelle>` gebaut (Tabellenname per `rsplit`, wegen Laufwerks-Doppelpunkt unter Windows), per GDAL gegengeprüft (Rasterbänder vorhanden) und das QgsRasterLayer auf `isValid()` geprüft – bei Fehler bleibt der Original-Layer erhalten und die genaue URI landet in der Fehlermeldung (vorher: kaputter Layer mit Vektor-URI `|layername=…` im Projekt).
 - **v0.4.2** – **Raster/Orthobilder (VRT, GeoTIFF) landen mit in der GeoPackage:** Der Dialog listet jetzt alle Layer inkl. Raster (Kennzeichnung „Raster“). Im GPKG-Modus werden Raster via GDAL (`gdal.Translate`, `format=GPKG`, `APPEND_SUBDATASET=YES`, `TILED=YES`) als Kacheln in dieselbe .gpkg geschrieben und im Layerstack ersetzt. Im Shapefile-Modus werden Raster mit Hinweis übersprungen.
 - **v0.4.1** – Aufräumen nach erfolgreichem Owner-Test: unbenutzte Funktion `temporaere_layer_sammeln()` entfernt, redundantes Labeling/Repaint in `_layer_speichern` gestrichen, Doku vervollständigt (Fehlerrunden in KONTEXT.md).
