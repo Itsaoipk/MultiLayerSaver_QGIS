@@ -39,6 +39,7 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.4.10** – **Fehlalarm bei Subdataset-Prüfung gefixt:** GDAL liefert Subdataset-URIs unter Windows mit Backslashes (`GPKG:P:\…:tabelle`), der Vergleich lief über den vollen URI mit Forward-Slashes → „nicht gefunden“, obwohl die Kacheln korrekt in der GPKG lagen. Vergleich jetzt über den Tabellennamen (nach dem letzten Doppelpunkt, case-insensitiv).
 - **v0.4.9** – **Diagnose bei fehlenden Raster-Kacheln:** VRT-Quellen werden vor dem Warp auf Existenz geprüft (fehlende TIFFs liefern sonst ein „leeres“ Raster ohne Subdataset); bei fehlendem Subdataset werden die vorhandenen in der Fehlermeldung aufgelistet.
 - **v0.4.8** – **Kachel-Tabelle via `RASTER_TABLE` statt Temp-Datei:** Die dokumentierte GDAL-Creation-Option `RASTER_TABLE=<ortho>` (+ `APPEND_SUBDATASET=YES`) benennt die Kachel-Tabelle direkt eindeutig – einfacher und battle-tested (GDAL-Doku, GIS StackExchange). Warp direkt in die Ziel-GPKG, Subdataset `GPKG:<pfad>:<ortho>` wird verifiziert.
 - **v0.4.7** – **Eindeutige Kachel-Tabellen pro Ortho:** `gdal.Warp` schrieb die Kacheln als Tabelle nach dem *GPKG-Dateinamen* (Kollision „table already exists“ beim 2. Ortho). Jetzt: Warp in Temp-GPKG mit eindeutigem Namen, dann `Translate` mit `APPEND_SUBDATASET` in die Ziel-GPKG; Warp-Rückgabewert wird geprüft.
