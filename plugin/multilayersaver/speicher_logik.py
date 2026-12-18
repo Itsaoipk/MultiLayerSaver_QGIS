@@ -228,11 +228,29 @@ def _gpkg_speichern(layer, gpkg_pfad, index, gpkg_layername=None):
     return None
 
 
-def _raster_in_gpkg_speichern(layer, gpkg_pfad, index):
+def _vrt_abhaengigkeiten(quelle):
+    """Absolute SourceFilename-Eintraege einer VRT auslesen (Portabilitäts-Check).
+
+    Layout-VRTs verweisen mit relativeToVRT="0" auf absolute Pfade
+    (TIFF/Profil-VRT) - bricht beim Verschieben des Ordners.
+    """
+
+    try:
+        with open(quelle, "r", encoding="utf-8", errors="replace") as f:
+            xml = f.read()
+    except OSError:
+        return []
+    return re.findall(
+        r'<SourceFilename relativeToVRT="0">([^<]+)</SourceFilename>', xml
+    )
+
+
+def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     """Raster (z. B. Orthobild-VRT/-TIF) als Tiles in die GeoPackage schreiben.
 
     Via GDAL (format=GPKG, APPEND_SUBDATASET bei weiteren Rastern).
-    Rueckgabe (subdataset_name wie 'GPKG:pfad:tabelle', fehlermeldung).
+    Bei VRT-Quellen werden absolute SourceFilename-Abhaengigkeiten als
+    Hinweis gemeldet. Rueckgabe (subdataset, fehlermeldung).
     """
 
     try:
@@ -277,6 +295,18 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index):
     pruef = gdal.Open(sub)
     if pruef is None or pruef.RasterCount == 0:
         return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)
+
+    if hinweise is not None and quelle.lower().endswith(".vrt"):
+        deps = _vrt_abhaengigkeiten(quelle)
+        if deps:
+            hinweise.append(
+                "{}: VRT verweist absolut auf {} Datei(en) (z. B. {}). "
+                "Die GPKG-Kacheln sind davon unabhängig, aber die VRT "
+                "selbst bricht, wenn der Ordner verschoben wird.".format(
+                    layer.name(), len(deps), deps[0]
+                )
+            )
+
     return sub, None
 
 
@@ -635,7 +665,7 @@ def _ueberschreiben_erlaubt(konflikte):
     return antwort == QMessageBox.Yes
 
 
-def _raster_in_gpkg_einbetten(layer, gpkg_pfad, gpkg_index):
+def _raster_in_gpkg_einbetten(layer, gpkg_pfad, gpkg_index, hinweise=None):
     """Raster als Tiles in die GPKG schreiben.
 
     Der Original-Layer im Projekt wird NICHT umgebogen: QGIS speichert
@@ -644,7 +674,9 @@ def _raster_in_gpkg_einbetten(layer, gpkg_pfad, gpkg_index):
     reparieren“ führt. Rueckgabe (subdataset, fehlermeldung, index+1).
     """
 
-    sub, meldung = _raster_in_gpkg_speichern(layer, gpkg_pfad, gpkg_index)
+    sub, meldung = _raster_in_gpkg_speichern(
+        layer, gpkg_pfad, gpkg_index, hinweise
+    )
     if meldung:
         return None, meldung, gpkg_index
     return sub, None, gpkg_index + 1
@@ -778,7 +810,7 @@ def speichern(auswahl, ziel, format_):
                 continue
             try:
                 sub, meldung, gpkg_index = _raster_in_gpkg_einbetten(
-                    layer, ziel, gpkg_index
+                    layer, ziel, gpkg_index, hinweise
                 )
             except Exception as ausnahme:
                 fehler.append(
