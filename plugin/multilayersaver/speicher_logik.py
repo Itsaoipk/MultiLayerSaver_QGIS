@@ -262,6 +262,21 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     if not os.path.isfile(quelle):
         return None, "Raster-Quelle ist keine Datei: {}".format(quelle)
 
+    # VRT-Quellen vorab pruefen: fehlt eine Datei (z. B. verschobenes TIFF),
+    # schreibt GDAL zwar "erfolgreich" ein leeres Raster, aber keine Kacheln
+    # -> spaeter "kein Subdataset". Lieber sofort klar melden.
+    if quelle.lower().endswith(".vrt"):
+        fehlend = [
+            d for d in _vrt_abhaengigkeiten(quelle)
+            if not os.path.exists(d)
+        ]
+        if fehlend:
+            return None, (
+                "VRT '{}' verweist auf fehlende Datei(en): {}".format(
+                    quelle, "; ".join(fehlend[:3])
+                )
+            )
+
     vorher = set()
     try:
         ds = gdal.Open(gpkg_pfad)
@@ -309,17 +324,21 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     if ds is None:
         return None, "Geschriebene GPKG nicht lesbar: {}".format(gpkg_pfad)
     subs = [sd[0] for sd in ds.GetSubDatasets()]
-    erwartet = "GPKG:{}:{}".format(gpkg_pfad, basis)
-    if erwartet in subs:
-        sub = erwartet
+    # Vergleich ueber den Tabellennamen (nach dem letzten ':'), nicht ueber
+    # den ganzen URI-String: GDAL liefert unter Windows Backslashes
+    # (GPKG:P:\...:tabelle), wir bauen mit Forward-Slashes -> Match schlaegt fehl.
+    tabellen = {s.rsplit(":", 1)[-1].lower(): s for s in subs}
+    if basis.lower() in tabellen:
+        sub = tabellen[basis.lower()]
     else:
         neue = [s for s in subs if s not in vorher]
         if not neue and subs:
             neue = subs[-1:]
         if not neue:
             return None, (
-                "Kein Raster-Subdataset '{}' in der GPKG gefunden.".format(
-                    basis
+                "Kein Raster-Subdataset '{}' in der GPKG gefunden. "
+                "Vorhandene Subdatasets: {}".format(
+                    basis, ", ".join(subs) if subs else "(keine)"
                 )
             )
         sub = neue[-1]
