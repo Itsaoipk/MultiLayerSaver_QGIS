@@ -635,29 +635,18 @@ def _ueberschreiben_erlaubt(konflikte):
     return antwort == QMessageBox.Yes
 
 
-def _raster_speichern_und_ersetzen(knoten, layer, gpkg_pfad, gpkg_index):
-    """Raster als Tiles in die GPKG schreiben und im Layerstack ersetzen.
+def _raster_in_gpkg_einbetten(layer, gpkg_pfad, gpkg_index):
+    """Raster als Tiles in die GPKG schreiben.
 
-    Rueckgabe (subdataset, fehlermeldung, neuer gpkg_index).
+    Der Original-Layer im Projekt wird NICHT umgebogen: QGIS speichert
+    GPKG-Raster-Subdatasets teils in der Vektor-URI-Form
+    ("pfad"|layername=tabelle), was beim Neuladen zu „Datenquelle
+    reparieren“ führt. Rueckgabe (subdataset, fehlermeldung, index+1).
     """
 
     sub, meldung = _raster_in_gpkg_speichern(layer, gpkg_pfad, gpkg_index)
     if meldung:
         return None, meldung, gpkg_index
-
-    # URI explizit bauen (rsplit wegen Laufwerks-Doppelpunkt unter Windows)
-    table = sub.rsplit(":", 1)[-1]
-    uri = "GPKG:{}:{}".format(gpkg_pfad, table)
-    ziel = QgsRasterLayer(uri, layer.name(), "gdal")
-    if not ziel.isValid():
-        ziel = QgsRasterLayer(sub, layer.name(), "gdal")
-    if not ziel.isValid():
-        return None, (
-            "Raster-Subdataset '{}' (URI '{}') ist ungültig - "
-            "Original-Layer bleibt erhalten.".format(sub, uri)
-        ), gpkg_index
-
-    _im_layerstack_ersetzen(knoten, ziel)
     return sub, None, gpkg_index + 1
 
 
@@ -788,8 +777,8 @@ def speichern(auswahl, ziel, format_):
                 )
                 continue
             try:
-                _sub, meldung, gpkg_index = _raster_speichern_und_ersetzen(
-                    knoten, layer, ziel, gpkg_index
+                sub, meldung, gpkg_index = _raster_in_gpkg_einbetten(
+                    layer, ziel, gpkg_index
                 )
             except Exception as ausnahme:
                 fehler.append(
@@ -800,6 +789,10 @@ def speichern(auswahl, ziel, format_):
                 fehler.append("{}: {}".format(name, meldung))
                 continue
             erfolgte.append(name)
+            hinweise.append(
+                "{}: als Kacheln in die GeoPackage eingebettet ({}); "
+                "Original-Layer bleibt im Projekt.".format(name, sub)
+            )
             continue
 
         if name in konflikt_namen and not ueberschreiben:
