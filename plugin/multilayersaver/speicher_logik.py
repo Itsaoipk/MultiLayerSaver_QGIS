@@ -270,7 +270,17 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     except Exception:
         pass
 
-    creation_options = ["TILED=YES", "BLOCKSIZE=512"]
+    # Kachel-Tabelle eindeutig nach dem Ortho benennen (nicht nach der
+    # Ziel-GPKG): dokumentierte GDAL-Creation-Option RASTER_TABLE + APPEND_SUBDATASET.
+    basis = dateiname_bereinigen(layer.name())
+    if not basis or basis == "layer":
+        basis = dateiname_bereinigen(
+            os.path.splitext(os.path.basename(quelle))[0]
+        )
+
+    creation_options = [
+        "TILED=YES", "BLOCKSIZE=512", "RASTER_TABLE=" + basis
+    ]
     if index > 0 or os.path.exists(gpkg_pfad):
         creation_options.append("APPEND_SUBDATASET=YES")
 
@@ -285,23 +295,34 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
             warp_kwargs["height"] = src.RasterYSize
             if src.GetProjection():
                 warp_kwargs["dstSRS"] = src.GetProjection()
-        gdal.Warp(gpkg_pfad, quelle, **warp_kwargs)
+        warped = gdal.Warp(gpkg_pfad, quelle, **warp_kwargs)
+        if warped is None or warped.RasterCount == 0:
+            return None, (
+                "GDAL-Warp lieferte kein Raster (Ursache oft: gedrehtes VRT "
+                "ohne north-up-Geotransform): {}".format(quelle)
+            )
+        warped = None
     except Exception as ausnahme:
-        return None, (
-            "GDAL-Warp fehlgeschlagen (bei gedrehten VRTs normal, "
-            "wenn north-up fehlt): {}".format(ausnahme)
-        )
+        return None, "GDAL-Warp fehlgeschlagen: {}".format(ausnahme)
 
     ds = gdal.Open(gpkg_pfad)
     if ds is None:
         return None, "Geschriebene GPKG nicht lesbar: {}".format(gpkg_pfad)
     subs = [sd[0] for sd in ds.GetSubDatasets()]
-    neue = [s for s in subs if s not in vorher]
-    if not neue and subs:
-        neue = subs[-1:]
-    if not neue:
-        return None, "Kein Raster-Subdataset in der GPKG gefunden."
-    sub = neue[-1]
+    erwartet = "GPKG:{}:{}".format(gpkg_pfad, basis)
+    if erwartet in subs:
+        sub = erwartet
+    else:
+        neue = [s for s in subs if s not in vorher]
+        if not neue and subs:
+            neue = subs[-1:]
+        if not neue:
+            return None, (
+                "Kein Raster-Subdataset '{}' in der GPKG gefunden.".format(
+                    basis
+                )
+            )
+        sub = neue[-1]
     pruef = gdal.Open(sub)
     if pruef is None or pruef.RasterCount == 0:
         return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)
