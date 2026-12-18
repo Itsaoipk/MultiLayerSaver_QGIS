@@ -1,6 +1,22 @@
 # MultiLayerSaver_QGIS – Projektkontext
 
-**Stand: v0.3.0 – alle Vektorlayer speicherbar, GeoPackage-Stile eingebettet**
+**Stand: v0.4.1 – GPKG-Stile funktionieren (Owner-Test bestanden), Code aufgeräumt, Fehlerrunden dokumentiert**
+
+## Fehlerrunden 17.12.2026 (v0.3.x → v0.4.0, PRs #5–#14) – alles gelernte
+
+1. **„IReadBlock failed at X offset 5, Y offset 0“** – korruptes Ortho-TIFF (abgebrochener Kopiervorgang auf Netzlaufwerk). Neu aus RealityCapture exportiert.
+2. **„…​.shp is not a directory“** – irreführender OGR-Text: Zieldatei existiert bereits UND ist von geladenem Layer gesperrt (Windows). Plugin löscht Dateien vor dem Schreiben; Löschfehler wurden still geschluckt → Fix: Fehler melden + blockierenden alten Layer automatisch entfernen (v0.3.1).
+3. **„not enough values to unpack (expected 2, got 0)“** – `saveStyleToDatabase()` liefert in QGIS 3.44 ein leeres Tupel/leeren String. Fix: defensiv auswerten (v0.3.3, v0.3.6: `''` = Erfolg).
+4. **„Nicht alle Layer in der GPKG“** – doppelte Layernamen (Memory- + dateibasierter Layer) kollidierten als GPKG-Tabellennamen → eindeutige Namen `..._2` (v0.3.4); im Shapefile-Modus löschte der zweite Duplikat den ersten als „Blocker“ → eindeutige Dateinamen `..._2.shp` (v0.3.7).
+5. **„Keine Stile im Projekt nach GPKG-Save“** – Stil wurde in DB geschrieben, aber nicht auf den geladenen Layer angewendet; `loadNamedStyle` kann ohne Exception `False` liefern → Rückgabewert prüfen, QgsMapLayerStyle + loadNamedStyle(pfad, True) (v0.3.5, qgis/QGIS#54515).
+6. **„Beim Drag&Drop der .gpkg keine Stile“** – QGIS lädt DB-Stile nur mit `useAsDefault=1` + korrektem `f_table_name`. Fix: `saveDefaultStyle()` (v0.3.8).
+7. **„Stile durcheinander/wirr“** – **qgis/QGIS#42988**: `saveStyleToDatabase` schreibt bei mehreren Layern falschen `f_table_name`; außerdem akkumulieren sich `layer_styles`-Einträge bei Mehrfach-Speichern. Fix (v0.3.9 + v0.4.0): DB-Stile vorher löschen + exaktes Kern-Rezept: `exportNamedStyle` → `importNamedStyle` in den gespeicherten Layer → `qgis/overwriteStyle=true` → `saveStyleToDatabaseV2(tablenname, useAsDefault=true)` (aus `qgsalgorithmpackage.cpp`/`native:package SAVE_STYLES`; Vorbild: Plugins save_all_to_gpkg, CaptainDang/save_all). **Owner-Test v0.4.0: bestanden.**
+
+## Code-Aufräumung v0.4.1
+- Entfernt: `temporaere_layer_sammeln()` (nie aufgerufen), redundantes setLabelsEnabled/triggerRepaint in `_layer_speichern`.
+- Verifiziert: keine unbenutzten Importe, alle Hilfsfunktionen haben Aufrufer, `py_compile` OK.
+
+## Stand davor: v0.3.0 – alle Vektorlayer speicherbar, GeoPackage-Stile eingebettet
 
 ## v0.3.0 (neu)
 

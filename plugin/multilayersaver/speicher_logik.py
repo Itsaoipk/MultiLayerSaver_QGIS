@@ -50,16 +50,6 @@ def alle_vektorlayer_sammeln():
     return ergebnis
 
 
-def temporaere_layer_sammeln():
-    """Abwaertskompatibel: nur Memory-Layer als (knoten, layer)."""
-
-    return [
-        (knoten, layer)
-        for knoten, layer, ist_temp in alle_vektorlayer_sammeln()
-        if ist_temp
-    ]
-
-
 def dateiname_bereinigen(name):
     """Layername als dateisystemtauglichen Basisnamen wandeln."""
 
@@ -293,12 +283,14 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
 
     1. QML-Datei wird IMMER in den Unterordner 'styles' neben die
        .gpkg geschrieben (portabel, zum manuellen Nachladen).
-    2. Zusätzlich wird versucht, den Stil IN die .gpkg zu schreiben
-       (layer_styles, asDefault=True via saveStyleToDatabase) - ältere
-       QGIS-Versionen liefern hier abweichende Rückgaben, daher defensiv.
+    2. Stil wird IN die .gpkg eingebettet (layer_styles, useAsDefault)
+       nach dem Rezept des QGIS-Kerns (native:package): importNamedStyle
+       in den gespeicherten Layer, qgis/overwriteStyle=true, dann
+       saveStyleToDatabaseV2 mit dem echten Tabellennamen - umgeht
+       qgis/QGIS#42988.
     3. Auf den geladenen Ziel-Layer wird der Stil direkt angewendet
-       (QgsMapLayerStyle, danach loadNamedStyle aus der QML-Datei mit
-       True-Flag, vgl. qgis/QGIS#54515).
+       (importNamedStyle/QgsMapLayerStyle, loadNamedStyle aus der
+       QML-Datei mit True-Flag, vgl. qgis/QGIS#54515).
 
     Rueckgabe: None bei Erfolg (Stil-Probleme landen als Hinweis in
     `hinweise`, damit der Layer trotzdem ersetzt wird), sonst
@@ -676,11 +668,6 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
         )
         if db_meldung:
             return db_meldung, gpkg_index
-        try:
-            ziel_layer.setLabelsEnabled(layer.labelsEnabled())
-            ziel_layer.triggerRepaint()
-        except Exception:
-            pass
 
     _im_layerstack_ersetzen(knoten, ziel_layer)
     return None, gpkg_index
