@@ -12,6 +12,12 @@
 6. **„Beim Drag&Drop der .gpkg keine Stile“** – QGIS lädt DB-Stile nur mit `useAsDefault=1` + korrektem `f_table_name`. Fix: `saveDefaultStyle()` (v0.3.8).
 7. **„Stile durcheinander/wirr“** – **qgis/QGIS#42988**: `saveStyleToDatabase` schreibt bei mehreren Layern falschen `f_table_name`; außerdem akkumulieren sich `layer_styles`-Einträge bei Mehrfach-Speichern. Fix (v0.3.9 + v0.4.0): DB-Stile vorher löschen + exaktes Kern-Rezept: `exportNamedStyle` → `importNamedStyle` in den gespeicherten Layer → `qgis/overwriteStyle=true` → `saveStyleToDatabaseV2(tablenname, useAsDefault=true)` (aus `qgsalgorithmpackage.cpp`/`native:package SAVE_STYLES`; Vorbild: Plugins save_all_to_gpkg, CaptainDang/save_all). **Owner-Test v0.4.0: bestanden.**
 
+## v0.4.2: Raster (Orthobild-VRT) mit in die GPKG
+- `alle_layer_sammeln()` liefert jetzt (knoten, layer, ist_temporaer, ist_raster); Dialog zeigt Raster mit „Raster · datei.vrt“.
+- GPKG-Modus: `gdal.Translate(gpkg, quelle, format="GPKG", creationOptions=["TILED=YES","BLOCKSIZE=512","APPEND_SUBDATASET=YES"])`; Subdataset wird über `GetSubDatasets()` ermittelt und als `QgsRasterLayer("GPKG:pfad:tabelle", name, "gdal")` im Layerstack ersetzt.
+- Shapefile-Modus: Raster werden mit Hinweis übersprungen.
+- `alle_vektorlayer_sammeln()` entfernt (nach Umstellung unbenutzt).
+
 ## Code-Aufräumung v0.4.1
 - Entfernt: `temporaere_layer_sammeln()` (nie aufgerufen), redundantes setLabelsEnabled/triggerRepaint in `_layer_speichern`.
 - Verifiziert: keine unbenutzten Importe, alle Hilfsfunktionen haben Aufrufer, `py_compile` OK.
