@@ -39,6 +39,7 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.4.6** – **Gedrehte VRTs (Layout-Orthos) landen doch in der GPKG:** GPKG-Kacheln unterstützen nur north-up-Raster („missing call to SetGeoTransform()“). Statt `gdal.Translate` wird `gdal.Warp` verwendet – rechnet das rotierte VRT vor dem Schreiben in ein nord-up-Raster um (CRS und Auflösung bleiben erhalten).
 - **v0.4.5** – **VRT-Portabilitäts-Hinweis:** Beim Einbetten einer VRT werden absolute `SourceFilename`-Abhängigkeiten (`relativeToVRT="0"`, typisch für Layout-VRTs) als Hinweis in der Abschlussmeldung ausgegeben. Die GPKG-Kacheln selbst sind self-contained.
 - **v0.4.4** – **Raster-Einbettung ohne Layer-Umbiegung:** Raster (VRT/Ortho) werden als Kacheln in die .gpkg geschrieben, der Original-Layer bleibt im Projekt (Hinweis in der Abschlussmeldung). Hintergrund: QGIS speichert GPKG-Raster-Subdatasets teils in der Vektor-URI-Form (`"pfad"|layername=tabelle`) – das führte zu „Datenquelle reparieren“ mit Ausrufezeichen. Jetzt kann kein kaputter Layer mehr entstehen.
 - **v0.4.3** – Raster-URI robuster: Subdataset-URI wird explizit als `GPKG:<pfad>:<tabelle>` gebaut (Tabellenname per `rsplit`, wegen Laufwerks-Doppelpunkt unter Windows), per GDAL gegengeprüft (Rasterbänder vorhanden) und das QgsRasterLayer auf `isValid()` geprüft – bei Fehler bleibt der Original-Layer erhalten und die genaue URI landet in der Fehlermeldung (vorher: kaputter Layer mit Vektor-URI `|layername=…` im Projekt).
