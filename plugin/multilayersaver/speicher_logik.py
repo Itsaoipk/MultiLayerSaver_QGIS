@@ -11,6 +11,7 @@ Layer ladet und ist valide? Die Meldung nennt Pfad und Ursache.
 """
 
 import os
+import tempfile
 import re
 
 from qgis.PyQt.QtWidgets import QMessageBox
@@ -270,27 +271,56 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     except Exception:
         pass
 
-    creation_options = ["TILED=YES", "BLOCKSIZE=512"]
-    if index > 0 or os.path.exists(gpkg_pfad):
-        creation_options.append("APPEND_SUBDATASET=YES")
+    # Kachel-Tabelle soll nach dem Ortho heissen, nicht nach der Ziel-GPKG:
+    # deshalb Warp in eine Temp-GPKG mit eindeutigem Namen, dann per
+    # Translate (APPEND_SUBDATASET) in die Ziel-GPKG verschieben.
+    basis = dateiname_bereinigen(layer.name())
+    if not basis or basis == "layer":
+        basis = os.path.splitext(os.path.basename(quelle))[0]
+        basis = dateiname_bereinigen(basis)
+    tmp_pfad = os.path.join(
+        tempfile.gettempdir(), basis + "_tmp_mls.gpkg"
+    )
+    if os.path.exists(tmp_pfad):
+        os.remove(tmp_pfad)
 
     # GPKG-Kacheln unterstuetzen nur north-up (nicht gedrehte) Raster.
     # Layout-VRTs sind aber rotiert (Anker-Fit mit Rotation) -> gdal.Warp
     # rechnet vor dem Schreiben in ein nord-up-Raster um (CRS/Aufloesung bleiben).
     try:
         src = gdal.Open(quelle)
-        warp_kwargs = dict(format="GPKG", creationOptions=creation_options)
+        warp_kwargs = dict(format="GPKG", creationOptions=["TILED=YES", "BLOCKSIZE=512"])
         if src is not None:
             warp_kwargs["width"] = src.RasterXSize
             warp_kwargs["height"] = src.RasterYSize
             if src.GetProjection():
                 warp_kwargs["dstSRS"] = src.GetProjection()
-        gdal.Warp(gpkg_pfad, quelle, **warp_kwargs)
+        warped = gdal.Warp(tmp_pfad, quelle, **warp_kwargs)
+        if warped is None or warped.RasterCount == 0:
+            return None, (
+                "GDAL-Warp lieferte kein Raster (Ursache oft: gedrehtes VRT "
+                "ohne north-up-Geotransform): {}".format(quelle)
+            )
+        warped = None
     except Exception as ausnahme:
-        return None, (
-            "GDAL-Warp fehlgeschlagen (bei gedrehten VRTs normal, "
-            "wenn north-up fehlt): {}".format(ausnahme)
+        return None, "GDAL-Warp fehlgeschlagen: {}".format(ausnahme)
+
+    creation_options = ["TILED=YES", "BLOCKSIZE=512"]
+    if os.path.exists(gpkg_pfad):
+        creation_options.append("APPEND_SUBDATASET=YES")
+    try:
+        gdal.Translate(
+            gpkg_pfad, tmp_pfad, format="GPKG",
+            creationOptions=creation_options
         )
+    except Exception as ausnahme:
+        return None, "GDAL-Translate (Temp-GPKG -> Ziel-GPKG) fehlgeschlagen: {}".format(ausnahme)
+    finally:
+        if os.path.exists(tmp_pfad):
+            try:
+                os.remove(tmp_pfad)
+            except OSError:
+                pass
 
     ds = gdal.Open(gpkg_pfad)
     if ds is None:

@@ -12,6 +12,10 @@
 6. **„Beim Drag&Drop der .gpkg keine Stile“** – QGIS lädt DB-Stile nur mit `useAsDefault=1` + korrektem `f_table_name`. Fix: `saveDefaultStyle()` (v0.3.8).
 7. **„Stile durcheinander/wirr“** – **qgis/QGIS#42988**: `saveStyleToDatabase` schreibt bei mehreren Layern falschen `f_table_name`; außerdem akkumulieren sich `layer_styles`-Einträge bei Mehrfach-Speichern. Fix (v0.3.9 + v0.4.0): DB-Stile vorher löschen + exaktes Kern-Rezept: `exportNamedStyle` → `importNamedStyle` in den gespeicherten Layer → `qgis/overwriteStyle=true` → `saveStyleToDatabaseV2(tablenname, useAsDefault=true)` (aus `qgsalgorithmpackage.cpp`/`native:package SAVE_STYLES`; Vorbild: Plugins save_all_to_gpkg, CaptainDang/save_all). **Owner-Test v0.4.0: bestanden.**
 
+## v0.4.7: Eindeutige Kachel-Tabellen pro Ortho
+- Problem: gdal.Warp/Translate nannte die Kachel-Tabelle nach dem Ziel-Dateinamen ("PR_3_gesamt_layers") -> 2. Ortho: "table already exists"; Warp-Rueckgabe wurde nicht geprueft.
+- Fix: Warp in Temp-GPKG <ortho>_tmp_mls.gpkg, dann Translate mit APPEND_SUBDATASET in Ziel-GPKG; Warp-Result auf RasterCount geprueft.
+
 ## v0.4.6: Gedrehte Layout-VRTs in GPKG
 - Fehlerbild: „Raster table ... not correctly initialized ... Only north-up non rotated geotransform supported" – GPKG-Kacheln verweigern gedrehte Raster (Layout-VRTs tragen die Rotation aus dem Anker-Fit im Geotransform).
 - Fix: gdal.Warp statt gdal.Translate (nord-up, CRS/Aufloesung via width/height/dstSRS erhalten).
