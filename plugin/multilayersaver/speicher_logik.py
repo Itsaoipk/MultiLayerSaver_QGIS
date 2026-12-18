@@ -11,7 +11,6 @@ Layer ladet und ist valide? Die Meldung nennt Pfad und Ursache.
 """
 
 import os
-import tempfile
 import re
 
 from qgis.PyQt.QtWidgets import QMessageBox
@@ -271,31 +270,32 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     except Exception:
         pass
 
-    # Kachel-Tabelle soll nach dem Ortho heissen, nicht nach der Ziel-GPKG:
-    # deshalb Warp in eine Temp-GPKG mit eindeutigem Namen, dann per
-    # Translate (APPEND_SUBDATASET) in die Ziel-GPKG verschieben.
+    # Kachel-Tabelle eindeutig nach dem Ortho benennen (nicht nach der
+    # Ziel-GPKG): dokumentierte GDAL-Creation-Option RASTER_TABLE + APPEND_SUBDATASET.
     basis = dateiname_bereinigen(layer.name())
     if not basis or basis == "layer":
-        basis = os.path.splitext(os.path.basename(quelle))[0]
-        basis = dateiname_bereinigen(basis)
-    tmp_pfad = os.path.join(
-        tempfile.gettempdir(), basis + "_tmp_mls.gpkg"
-    )
-    if os.path.exists(tmp_pfad):
-        os.remove(tmp_pfad)
+        basis = dateiname_bereinigen(
+            os.path.splitext(os.path.basename(quelle))[0]
+        )
+
+    creation_options = [
+        "TILED=YES", "BLOCKSIZE=512", "RASTER_TABLE=" + basis
+    ]
+    if index > 0 or os.path.exists(gpkg_pfad):
+        creation_options.append("APPEND_SUBDATASET=YES")
 
     # GPKG-Kacheln unterstuetzen nur north-up (nicht gedrehte) Raster.
     # Layout-VRTs sind aber rotiert (Anker-Fit mit Rotation) -> gdal.Warp
     # rechnet vor dem Schreiben in ein nord-up-Raster um (CRS/Aufloesung bleiben).
     try:
         src = gdal.Open(quelle)
-        warp_kwargs = dict(format="GPKG", creationOptions=["TILED=YES", "BLOCKSIZE=512"])
+        warp_kwargs = dict(format="GPKG", creationOptions=creation_options)
         if src is not None:
             warp_kwargs["width"] = src.RasterXSize
             warp_kwargs["height"] = src.RasterYSize
             if src.GetProjection():
                 warp_kwargs["dstSRS"] = src.GetProjection()
-        warped = gdal.Warp(tmp_pfad, quelle, **warp_kwargs)
+        warped = gdal.Warp(gpkg_pfad, quelle, **warp_kwargs)
         if warped is None or warped.RasterCount == 0:
             return None, (
                 "GDAL-Warp lieferte kein Raster (Ursache oft: gedrehtes VRT "
@@ -305,33 +305,24 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     except Exception as ausnahme:
         return None, "GDAL-Warp fehlgeschlagen: {}".format(ausnahme)
 
-    creation_options = ["TILED=YES", "BLOCKSIZE=512"]
-    if os.path.exists(gpkg_pfad):
-        creation_options.append("APPEND_SUBDATASET=YES")
-    try:
-        gdal.Translate(
-            gpkg_pfad, tmp_pfad, format="GPKG",
-            creationOptions=creation_options
-        )
-    except Exception as ausnahme:
-        return None, "GDAL-Translate (Temp-GPKG -> Ziel-GPKG) fehlgeschlagen: {}".format(ausnahme)
-    finally:
-        if os.path.exists(tmp_pfad):
-            try:
-                os.remove(tmp_pfad)
-            except OSError:
-                pass
-
     ds = gdal.Open(gpkg_pfad)
     if ds is None:
         return None, "Geschriebene GPKG nicht lesbar: {}".format(gpkg_pfad)
     subs = [sd[0] for sd in ds.GetSubDatasets()]
-    neue = [s for s in subs if s not in vorher]
-    if not neue and subs:
-        neue = subs[-1:]
-    if not neue:
-        return None, "Kein Raster-Subdataset in der GPKG gefunden."
-    sub = neue[-1]
+    erwartet = "GPKG:{}:{}".format(gpkg_pfad, basis)
+    if erwartet in subs:
+        sub = erwartet
+    else:
+        neue = [s for s in subs if s not in vorher]
+        if not neue and subs:
+            neue = subs[-1:]
+        if not neue:
+            return None, (
+                "Kein Raster-Subdataset '{}' in der GPKG gefunden.".format(
+                    basis
+                )
+            )
+        sub = neue[-1]
     pruef = gdal.Open(sub)
     if pruef is None or pruef.RasterCount == 0:
         return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)

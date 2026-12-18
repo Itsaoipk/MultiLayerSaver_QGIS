@@ -39,6 +39,7 @@ exakt identisch aus.
 
 ## Versionshistorie
 
+- **v0.4.8** – **Kachel-Tabelle via `RASTER_TABLE` statt Temp-Datei:** Die dokumentierte GDAL-Creation-Option `RASTER_TABLE=<ortho>` (+ `APPEND_SUBDATASET=YES`) benennt die Kachel-Tabelle direkt eindeutig – einfacher und battle-tested (GDAL-Doku, GIS StackExchange). Warp direkt in die Ziel-GPKG, Subdataset `GPKG:<pfad>:<ortho>` wird verifiziert.
 - **v0.4.7** – **Eindeutige Kachel-Tabellen pro Ortho:** `gdal.Warp` schrieb die Kacheln als Tabelle nach dem *GPKG-Dateinamen* (Kollision „table already exists“ beim 2. Ortho). Jetzt: Warp in Temp-GPKG mit eindeutigem Namen, dann `Translate` mit `APPEND_SUBDATASET` in die Ziel-GPKG; Warp-Rückgabewert wird geprüft.
 - **v0.4.6** – **Gedrehte VRTs (Layout-Orthos) landen doch in der GPKG:** GPKG-Kacheln unterstützen nur north-up-Raster („missing call to SetGeoTransform()“). Statt `gdal.Translate` wird `gdal.Warp` verwendet – rechnet das rotierte VRT vor dem Schreiben in ein nord-up-Raster um (CRS und Auflösung bleiben erhalten).
 - **v0.4.5** – **VRT-Portabilitäts-Hinweis:** Beim Einbetten einer VRT werden absolute `SourceFilename`-Abhängigkeiten (`relativeToVRT="0"`, typisch für Layout-VRTs) als Hinweis in der Abschlussmeldung ausgegeben. Die GPKG-Kacheln selbst sind self-contained.
