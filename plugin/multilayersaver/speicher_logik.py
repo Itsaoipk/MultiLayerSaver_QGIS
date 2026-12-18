@@ -20,6 +20,7 @@ from qgis.core import (
     QgsSettings,
     QgsVectorFileWriter,
     QgsVectorLayer,
+    QgsRasterLayer,
     QgsLayerTreeLayer,
     QgsMapLayerStyle
 )
@@ -27,13 +28,13 @@ from qgis.core import (
 SHP_ERWEITERUNGEN = (".shp", ".shx", ".dbf", ".prj", ".qml", ".cpg")
 
 
-def alle_vektorlayer_sammeln():
-    """Alle Vektorlayer des Projekts samt Layer-Tree-Knoten.
+def alle_layer_sammeln():
+    """Alle Layer des Projekts samt Layer-Tree-Knoten.
 
-    Rueckgabe: Liste von (knoten, layer, ist_temporaer). Temporär =
-    Memory-Layer (providerType "memory"); alle anderen (Shapefile,
-    GeoPackage, PostGIS ...) sind datei-/DB-basiert und ebenfalls
-    speicherbar.
+    Rueckgabe: Liste von (knoten, layer, ist_temporaer, ist_raster).
+    Vektorlayer: temporär = Memory-Layer (providerType "memory").
+    Raster (z. B. Orthobild-VRT) werden nur im GeoPackage-Modus
+    gespeichert (als Raster-Tiles in derselben .gpkg).
     """
 
     ergebnis = []
@@ -41,23 +42,14 @@ def alle_vektorlayer_sammeln():
 
     for knoten in root.findLayers():
         layer = knoten.layer()
-        if not isinstance(layer, QgsVectorLayer):
-            continue
-        ergebnis.append(
-            (knoten, layer, layer.providerType() == "memory")
-        )
+        if isinstance(layer, QgsRasterLayer):
+            ergebnis.append((knoten, layer, False, True))
+        elif isinstance(layer, QgsVectorLayer):
+            ergebnis.append(
+                (knoten, layer, layer.providerType() == "memory", False)
+            )
 
     return ergebnis
-
-
-def temporaere_layer_sammeln():
-    """Abwaertskompatibel: nur Memory-Layer als (knoten, layer)."""
-
-    return [
-        (knoten, layer)
-        for knoten, layer, ist_temp in alle_vektorlayer_sammeln()
-        if ist_temp
-    ]
 
 
 def dateiname_bereinigen(name):
@@ -236,6 +228,54 @@ def _gpkg_speichern(layer, gpkg_pfad, index, gpkg_layername=None):
     return None
 
 
+def _raster_in_gpkg_speichern(layer, gpkg_pfad, index):
+    """Raster (z. B. Orthobild-VRT/-TIF) als Tiles in die GeoPackage schreiben.
+
+    Via GDAL (format=GPKG, APPEND_SUBDATASET bei weiteren Rastern).
+    Rueckgabe (subdataset_name wie 'GPKG:pfad:tabelle', fehlermeldung).
+    """
+
+    try:
+        from osgeo import gdal
+    except ImportError:
+        return None, "GDAL (osgeo) nicht verfügbar - Raster-Export nicht möglich."
+
+    quelle = layer.source().split("|")[0]
+    if not os.path.isfile(quelle):
+        return None, "Raster-Quelle ist keine Datei: {}".format(quelle)
+
+    vorher = set()
+    try:
+        ds = gdal.Open(gpkg_pfad)
+        if ds is not None:
+            vorher = {sd[0] for sd in ds.GetSubDatasets()}
+    except Exception:
+        pass
+
+    creation_options = ["TILED=YES", "BLOCKSIZE=512"]
+    if index > 0 or os.path.exists(gpkg_pfad):
+        creation_options.append("APPEND_SUBDATASET=YES")
+
+    try:
+        gdal.Translate(
+            gpkg_pfad, quelle, format="GPKG",
+            creationOptions=creation_options
+        )
+    except Exception as ausnahme:
+        return None, "GDAL-Translate fehlgeschlagen: {}".format(ausnahme)
+
+    ds = gdal.Open(gpkg_pfad)
+    if ds is None:
+        return None, "Geschriebene GPKG nicht lesbar: {}".format(gpkg_pfad)
+    subs = [sd[0] for sd in ds.GetSubDatasets()]
+    neue = [s for s in subs if s not in vorher]
+    if not neue and subs:
+        neue = subs[-1:]
+    if not neue:
+        return None, "Kein Raster-Subdataset in der GPKG gefunden."
+    return neue[-1], None
+
+
 def _quell_datei(layer):
     """Normierter absoluter Pfad der Quelldatei (None bei Memory-Layern)."""
 
@@ -293,12 +333,14 @@ def _stil_in_gpkg_speichern(quelle, ziel_layer, gpkg_pfad, hinweise=None,
 
     1. QML-Datei wird IMMER in den Unterordner 'styles' neben die
        .gpkg geschrieben (portabel, zum manuellen Nachladen).
-    2. Zusätzlich wird versucht, den Stil IN die .gpkg zu schreiben
-       (layer_styles, asDefault=True via saveStyleToDatabase) - ältere
-       QGIS-Versionen liefern hier abweichende Rückgaben, daher defensiv.
+    2. Stil wird IN die .gpkg eingebettet (layer_styles, useAsDefault)
+       nach dem Rezept des QGIS-Kerns (native:package): importNamedStyle
+       in den gespeicherten Layer, qgis/overwriteStyle=true, dann
+       saveStyleToDatabaseV2 mit dem echten Tabellennamen - umgeht
+       qgis/QGIS#42988.
     3. Auf den geladenen Ziel-Layer wird der Stil direkt angewendet
-       (QgsMapLayerStyle, danach loadNamedStyle aus der QML-Datei mit
-       True-Flag, vgl. qgis/QGIS#54515).
+       (importNamedStyle/QgsMapLayerStyle, loadNamedStyle aus der
+       QML-Datei mit True-Flag, vgl. qgis/QGIS#54515).
 
     Rueckgabe: None bei Erfolg (Stil-Probleme landen als Hinweis in
     `hinweise`, damit der Layer trotzdem ersetzt wird), sonst
@@ -551,7 +593,9 @@ def _konflikte_finden(auswahl, ziel, format_):
     if format_ != "shapefile":
         return konflikte
 
-    for _knoten, layer, _ist_temp in auswahl:
+    for _knoten, layer, _ist_temp, ist_raster in auswahl:
+        if ist_raster:
+            continue
         _basis, shp_pfad = _shapefile_pfade(ziel, layer.name())
         if not os.path.exists(shp_pfad):
             continue
@@ -585,6 +629,24 @@ def _ueberschreiben_erlaubt(konflikte):
         QMessageBox.No
     )
     return antwort == QMessageBox.Yes
+
+
+def _raster_speichern_und_ersetzen(knoten, layer, gpkg_pfad, gpkg_index):
+    """Raster als Tiles in die GPKG schreiben und im Layerstack ersetzen.
+
+    Rueckgabe (subdataset, fehlermeldung, neuer gpkg_index).
+    """
+
+    sub, meldung = _raster_in_gpkg_speichern(layer, gpkg_pfad, gpkg_index)
+    if meldung:
+        return None, meldung, gpkg_index
+
+    ziel = QgsRasterLayer(sub, layer.name(), "gdal")
+    if not ziel.isValid():
+        return None, "Raster-Subdataset ungültig: {}".format(sub), gpkg_index
+
+    _im_layerstack_ersetzen(knoten, ziel)
+    return sub, None, gpkg_index + 1
 
 
 def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
@@ -676,11 +738,6 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
         )
         if db_meldung:
             return db_meldung, gpkg_index
-        try:
-            ziel_layer.setLabelsEnabled(layer.labelsEnabled())
-            ziel_layer.triggerRepaint()
-        except Exception:
-            pass
 
     _im_layerstack_ersetzen(knoten, ziel_layer)
     return None, gpkg_index
@@ -689,8 +746,8 @@ def _layer_speichern(knoten, layer, ziel, format_, gpkg_index, ziel_norm,
 def speichern(auswahl, ziel, format_):
     """Haupteinstieg: Auswahl speichern und Layerstack aktualisieren.
 
-    auswahl: Liste von (knoten, layer, ist_temporaer) - alle Vektorlayer
-    des Projekts, nicht nur Memory-Layer.
+    auswahl: Liste von (knoten, layer, ist_temporaer, ist_raster) - alle
+    Layer des Projekts (Vektor + Raster). Raster nur im GPKG-Modus.
     Rueckgabe (erfolgte: list[str], fehler: list[str], hinweise: list[str]).
     """
 
@@ -707,9 +764,31 @@ def speichern(auswahl, ziel, format_):
     ueberschreiben = _ueberschreiben_erlaubt(konflikte)
     konflikt_namen = {n for n, _pfad, _b in konflikte}
 
-    for knoten, layer, _ist_temp in auswahl:
+    for knoten, layer, _ist_temp, ist_raster in auswahl:
 
         name = layer.name()
+
+        if ist_raster:
+            if format_ != "geopackage":
+                hinweise.append(
+                    "{}: Raster werden nur im GeoPackage-Modus "
+                    "gespeichert - übersprungen.".format(name)
+                )
+                continue
+            try:
+                _sub, meldung, gpkg_index = _raster_speichern_und_ersetzen(
+                    knoten, layer, ziel, gpkg_index
+                )
+            except Exception as ausnahme:
+                fehler.append(
+                    "{}: Unerwarteter Fehler: {}".format(name, ausnahme)
+                )
+                continue
+            if meldung:
+                fehler.append("{}: {}".format(name, meldung))
+                continue
+            erfolgte.append(name)
+            continue
 
         if name in konflikt_namen and not ueberschreiben:
             hinweise.append(

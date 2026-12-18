@@ -81,9 +81,13 @@ class LayerAuswahlDialog:
             einstellungen.setValue(LayerAuswahlDialog.SETTINGS_GPKG, ziel)
 
     @staticmethod
-    def _layer_info(layer, ist_temporaer):
-        """Kurzinfo je Layer: Featurezahl + temporär oder Quelldatei."""
+    def _layer_info(layer, ist_temporaer, ist_raster):
+        """Kurzinfo je Layer: Typ + Featurezahl/Quelldatei."""
 
+        if ist_raster:
+            quelle = layer.source().split("|")[0]
+            basis = os.path.basename(quelle) if quelle else ""
+            return "Raster · " + basis
         zahl = "{} Features".format(layer.featureCount())
         if ist_temporaer:
             return zahl + " · temporär"
@@ -93,11 +97,11 @@ class LayerAuswahlDialog:
         return zahl + " · " + layer.providerType()
 
     @staticmethod
-    def abfragen(vektor_tripel):
+    def abfragen(layer_tripel):
         """Liefert (auswahl, ziel, format) oder wirft Exception bei Abbruch.
 
-        vektor_tripel: Liste von (layer_tree_node, vektorlayer,
-        ist_temporaer) fuer ALLE Vektorlayer im Projekt.
+        layer_tripel: Liste von (layer_tree_node, layer, ist_temporaer,
+        ist_raster) fuer ALLE Layer (Vektor + Raster) im Projekt.
         """
 
         dialog = QDialog(None)
@@ -105,9 +109,9 @@ class LayerAuswahlDialog:
 
         layout = QVBoxLayout(dialog)
 
-        if not vektor_tripel:
+        if not layer_tripel:
             layout.addWidget(QLabel(
-                "Keine Vektorlayer im Projekt gefunden."
+                "Keine Layer im Projekt gefunden."
             ))
             button = QDialogButtonBox(
                 QDialogButtonBox.Close,
@@ -117,21 +121,21 @@ class LayerAuswahlDialog:
             button.rejected.connect(dialog.reject)
             layout.addWidget(button)
             dialog.exec_()
-            raise Exception("Keine Vektorlayer vorhanden.")
+            raise Exception("Keine Layer vorhanden.")
 
         layer_box = QGroupBox(
-            "Vektorlayer im Projekt (temporär und dateibasiert):"
+            "Layer im Projekt (Vektor + Raster, temporär und dateibasiert):"
         )
         layer_layout = QGridLayout(layer_box)
 
         checkboxen = []
-        for zeile, (knoten, layer, ist_temp) in enumerate(vektor_tripel):
+        for zeile, (knoten, layer, ist_temp, ist_raster) in enumerate(layer_tripel):
             box = QCheckBox(layer.name())
             box.setChecked(True)
             layer_layout.addWidget(box, zeile, 0)
-            info = QLabel(LayerAuswahlDialog._layer_info(layer, ist_temp))
+            info = QLabel(LayerAuswahlDialog._layer_info(layer, ist_temp, ist_raster))
             layer_layout.addWidget(info, zeile, 1)
-            checkboxen.append((box, knoten, layer, ist_temp))
+            checkboxen.append((box, knoten, layer, ist_temp, ist_raster))
 
         auswahl_layout = QHBoxLayout()
         alle_button = QPushButton("Alle auswählen")
@@ -183,8 +187,8 @@ class LayerAuswahlDialog:
         format_layout.addWidget(shape_radio)
 
         gpkg_radio = QRadioButton(
-            "GeoPackage (alle Layer in einer Datei, Stile inklusive "
-            "Labeling direkt IN der .gpkg gespeichert)"
+            "GeoPackage (alle Layer in einer Datei: Vektor inkl. Stile/"
+            "Labeling IN der .gpkg, Raster/Orthobilder als Kacheln)"
         )
         format_layout.addWidget(gpkg_radio)
 
@@ -204,8 +208,8 @@ class LayerAuswahlDialog:
             raise Exception("Abbruch")
 
         auswahl = [
-            (knoten, layer, ist_temp)
-            for box, knoten, layer, ist_temp in checkboxen
+            (knoten, layer, ist_temp, ist_raster)
+            for box, knoten, layer, ist_temp, ist_raster in checkboxen
             if box.isChecked()
         ]
         if not auswahl:

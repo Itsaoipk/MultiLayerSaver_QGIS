@@ -15,7 +15,7 @@ from qgis.PyQt.QtWidgets import QAction, QMessageBox
 from qgis.PyQt.QtGui import QIcon
 
 from .auswahl_dialog import LayerAuswahlDialog
-from .speicher_logik import alle_vektorlayer_sammeln, speichern
+from .speicher_logik import alle_layer_sammeln, speichern
 
 
 class MultiLayerSaverPlugin:
@@ -51,17 +51,17 @@ class MultiLayerSaverPlugin:
     def starten(self):
 
         try:
-            vektor_tripel = alle_vektorlayer_sammeln()
+            layer_tripel = alle_layer_sammeln()
 
             auswahl, ziel, format_ = LayerAuswahlDialog.abfragen(
-                vektor_tripel
+                layer_tripel
             )
 
             erfolgte, fehler, hinweise = speichern(auswahl, ziel, format_)
 
         except Exception as abbruch:
             text = str(abbruch)
-            if text not in ("Abbruch", "Keine Vektorlayer vorhanden."):
+            if text not in ("Abbruch", "Keine Layer vorhanden."):
                 QMessageBox.critical(
                     None,
                     "MultiLayerSaver",

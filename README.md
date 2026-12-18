@@ -27,8 +27,20 @@ exakt identisch aus.
 | **Shapefiles + QML** | ✅ | `.shp` pro Layer, Styling + Labeling als `.qml` daneben. Weitergabe-freundlich (z. B. Landesdenkmalpflege). |
 | GeoPackage | optional | Alle Layer in einer `.gpkg`, **Stile inklusive Labeling direkt in der Datei** (Tabelle `layer_styles`) – QGIS lädt sie automatisch, die eine Datei ist komplett portabel. |
 
+## Bekannte QGIS-Fallen (beim GPKG-Stil-Speichern)
+
+- **qgis/QGIS#42988:** `saveStyleToDatabase()` schreibt bei mehreren Layern in eine GPKG einen falschen `f_table_name` in `layer_styles` → Drag&Drop lädt „wirre“ Stile. Lösung: Stil per `importNamedStyle` in den gespeicherten Layer importieren, dann `saveStyleToDatabaseV2` mit dem echten Tabellennamen (so macht es der QGIS-Kern in `native:package`).
+- **qgis/QGIS#54515:** Bei DB-Layern lädt `loadNamedStyle(pfad)` ohne `True`-Flag den Stil aus der Stildatenbank statt aus der Datei → immer `loadNamedStyle(pfad, True)`.
+- `saveStyleToDatabase` liefert je nach QGIS-Version einen String (`''` = Erfolg) oder ein Tupel – defensiv auswerten.
+- `loadNamedStyle` kann ohne Exception `False` liefern → Rückgabewert prüfen.
+- OGR-Meldung „X.shp is not a directory“ bedeutet: Zieldatei existiert bereits und ist gesperrt (von geladenem Layer) – nicht wörtlich nehmen.
+- Wiederholtes Speichern in dieselbe .gpkg akkumuliert `layer_styles`-Einträge → vor dem Schreiben vorhandene DB-Stile des Layers löschen.
+- Vorbild-Plugins: [save_all_to_gpkg](https://github.com/gorniakgrzegorz/save_all_to_gpkg) (eine .gpkg mit eingebetteten Default-Stilen), [SaveAllScript](https://github.com/CaptainDang/save_all) (nutzt `native:package` mit `SAVE_STYLES=True`).
+
 ## Versionshistorie
 
+- **v0.4.2** – **Raster/Orthobilder (VRT, GeoTIFF) landen mit in der GeoPackage:** Der Dialog listet jetzt alle Layer inkl. Raster (Kennzeichnung „Raster“). Im GPKG-Modus werden Raster via GDAL (`gdal.Translate`, `format=GPKG`, `APPEND_SUBDATASET=YES`, `TILED=YES`) als Kacheln in dieselbe .gpkg geschrieben und im Layerstack ersetzt. Im Shapefile-Modus werden Raster mit Hinweis übersprungen.
+- **v0.4.1** – Aufräumen nach erfolgreichem Owner-Test: unbenutzte Funktion `temporaere_layer_sammeln()` entfernt, redundantes Labeling/Repaint in `_layer_speichern` gestrichen, Doku vervollständigt (Fehlerrunden in KONTEXT.md).
 - **v0.4.0** – **Stil-Einbettung wie im QGIS-Kern (`native:package`):** Vor `saveStyleToDatabase` wird der Stil per `importNamedStyle(QDomDocument)` in den gespeicherten GPKG-Layer importiert, `qgis/overwriteStyle=true` unterdrückt die Rückfrage, und `saveStyleToDatabaseV2(< Tabellenname >, …, useAsDefault=true)` schreibt den Default-Stil mit korrektem `f_table_name`. Damit ist qgis/QGIS#42988 umgangen (mehrere Layer → falscher f_table_name → wirre Stile beim Drag&Drop). Referenz: `qgsalgorithmpackage.cpp` (SAVE_STYLES) und Plugin „save_all_to_gpkg“ (gorniakgrzegorz).
 - **v0.3.9** – **Keine wirren Stile mehr in der GPKG:** Vor dem Schreiben werden vorhandene DB-Stile des Layers aus `layer_styles` gelöscht (`listStylesInDatabase` + `deleteStyleFromDatabase`). Sonst akkumulieren sich bei wiederholtem Speichern in dieselbe .gpkg mehrere Einträge/Defaults – QGIS lädt dann falsche oder chaotische Stile.
 - **v0.3.8** – **Stil doppelt in der GPKG verankern:** Nach dem Anwenden des Stils auf den Ziel-Layer wird zusätzlich `saveDefaultStyle()` aufgerufen – damit liegt der Stil mit `useAsDefault = 1` in `layer_styles`, und QGIS wendet ihn beim Hinzufügen der .gpkg (z. B. Drag&Drop) automatisch an. (Neben `saveStyleToDatabase` und der QML im `styles/`-Ordner.)
