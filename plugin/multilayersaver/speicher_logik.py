@@ -273,7 +273,11 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index):
         neue = subs[-1:]
     if not neue:
         return None, "Kein Raster-Subdataset in der GPKG gefunden."
-    return neue[-1], None
+    sub = neue[-1]
+    pruef = gdal.Open(sub)
+    if pruef is None or pruef.RasterCount == 0:
+        return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)
+    return sub, None
 
 
 def _quell_datei(layer):
@@ -641,9 +645,17 @@ def _raster_speichern_und_ersetzen(knoten, layer, gpkg_pfad, gpkg_index):
     if meldung:
         return None, meldung, gpkg_index
 
-    ziel = QgsRasterLayer(sub, layer.name(), "gdal")
+    # URI explizit bauen (rsplit wegen Laufwerks-Doppelpunkt unter Windows)
+    table = sub.rsplit(":", 1)[-1]
+    uri = "GPKG:{}:{}".format(gpkg_pfad, table)
+    ziel = QgsRasterLayer(uri, layer.name(), "gdal")
     if not ziel.isValid():
-        return None, "Raster-Subdataset ungültig: {}".format(sub), gpkg_index
+        ziel = QgsRasterLayer(sub, layer.name(), "gdal")
+    if not ziel.isValid():
+        return None, (
+            "Raster-Subdataset '{}' (URI '{}') ist ungültig - "
+            "Original-Layer bleibt erhalten.".format(sub, uri)
+        ), gpkg_index
 
     _im_layerstack_ersetzen(knoten, ziel)
     return sub, None, gpkg_index + 1
