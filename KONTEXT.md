@@ -12,6 +12,11 @@
 6. **„Beim Drag&Drop der .gpkg keine Stile“** – QGIS lädt DB-Stile nur mit `useAsDefault=1` + korrektem `f_table_name`. Fix: `saveDefaultStyle()` (v0.3.8).
 7. **„Stile durcheinander/wirr“** – **qgis/QGIS#42988**: `saveStyleToDatabase` schreibt bei mehreren Layern falschen `f_table_name`; außerdem akkumulieren sich `layer_styles`-Einträge bei Mehrfach-Speichern. Fix (v0.3.9 + v0.4.0): DB-Stile vorher löschen + exaktes Kern-Rezept: `exportNamedStyle` → `importNamedStyle` in den gespeicherten Layer → `qgis/overwriteStyle=true` → `saveStyleToDatabaseV2(tablenname, useAsDefault=true)` (aus `qgsalgorithmpackage.cpp`/`native:package SAVE_STYLES`; Vorbild: Plugins save_all_to_gpkg, CaptainDang/save_all). **Owner-Test v0.4.0: bestanden.**
 
+## v0.4.11: Subdataset direkt per GPKG:pfad:tabelle oeffnen
+- Owner-Test: PR_3_AB meldete „Subdatasets: (keine)“, obwohl alles ok – GDAL lieferte
+  den gecachten Dataset-Handle (alte gdal.Open) ohne die neue Tabelle.
+- Fix: gdal.Open("GPKG:<pfad>:<basis>") direkt, RasterCount>0 als Kriterium.
+
 ## v0.4.10: Subdataset-Vergleich per Tabellenname
 - Owner-Test: PR_3_AB-Kacheln WAREN in der GPKG (Drag&Drop zeigte das Ortho), Fehlermeldung „kein Subdataset“ war ein Fehlalarm: GDAL-Subdataset-URIs unter Windows mit Backslashes vs. unserem Forward-Slash-Vergleich.
 - Fix: Vergleich über tabellenname = uri.rsplit(":", 1)[-1].lower().

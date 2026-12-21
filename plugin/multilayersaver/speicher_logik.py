@@ -320,31 +320,36 @@ def _raster_in_gpkg_speichern(layer, gpkg_pfad, index, hinweise=None):
     except Exception as ausnahme:
         return None, "GDAL-Warp fehlgeschlagen: {}".format(ausnahme)
 
-    ds = gdal.Open(gpkg_pfad)
-    if ds is None:
-        return None, "Geschriebene GPKG nicht lesbar: {}".format(gpkg_pfad)
-    subs = [sd[0] for sd in ds.GetSubDatasets()]
-    # Vergleich ueber den Tabellennamen (nach dem letzten ':'), nicht ueber
-    # den ganzen URI-String: GDAL liefert unter Windows Backslashes
-    # (GPKG:P:\...:tabelle), wir bauen mit Forward-Slashes -> Match schlaegt fehl.
-    tabellen = {s.rsplit(":", 1)[-1].lower(): s for s in subs}
-    if basis.lower() in tabellen:
-        sub = tabellen[basis.lower()]
+    # Direkt per Subdataset-URI pruefen (zuverlaessiger als GetSubDatasets,
+    # das bei gecachtem GDAL-Handle die neue Tabelle nicht sieht):
+    sub_direkt = "GPKG:{}:{}".format(gpkg_pfad, basis)
+    pruef = gdal.Open(sub_direkt)
+    if pruef is not None and pruef.RasterCount > 0:
+        sub = sub_direkt
+        pruef = None
     else:
-        neue = [s for s in subs if s not in vorher]
-        if not neue and subs:
-            neue = subs[-1:]
-        if not neue:
-            return None, (
-                "Kein Raster-Subdataset '{}' in der GPKG gefunden. "
-                "Vorhandene Subdatasets: {}".format(
-                    basis, ", ".join(subs) if subs else "(keine)"
+        ds = gdal.Open(gpkg_pfad)
+        if ds is None:
+            return None, "Geschriebene GPKG nicht lesbar: {}".format(gpkg_pfad)
+        subs = [sd[0] for sd in ds.GetSubDatasets()]
+        tabellen = {s.rsplit(":", 1)[-1].lower(): s for s in subs}
+        if basis.lower() in tabellen:
+            sub = tabellen[basis.lower()]
+        else:
+            neue = [s for s in subs if s not in vorher]
+            if not neue and subs:
+                neue = subs[-1:]
+            if not neue:
+                return None, (
+                    "Kein Raster-Subdataset '{}' in der GPKG gefunden. "
+                    "Vorhandene Subdatasets: {}".format(
+                        basis, ", ".join(subs) if subs else "(keine)"
+                    )
                 )
-            )
-        sub = neue[-1]
-    pruef = gdal.Open(sub)
-    if pruef is None or pruef.RasterCount == 0:
-        return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)
+            sub = neue[-1]
+        pruef = gdal.Open(sub)
+        if pruef is None or pruef.RasterCount == 0:
+            return None, "Raster-Subdataset '{}' hat keine Rasterbänder.".format(sub)
 
     if hinweise is not None and quelle.lower().endswith(".vrt"):
         deps = _vrt_abhaengigkeiten(quelle)
